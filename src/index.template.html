@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tomato haul simulator</title>
-<meta name="claude:search" content="An interactive simulator of fresh tomato transport by truck across Nigeria, such as Kano to Lagos. Set route, road roughness and potholes, packaging (raffia baskets, liners, plastic crates, a gimballed pod), stacking, weather, cooling and vehicle faults, then watch an animated truck and see damage by stack layer, temperature and profit. It compares packaging methods with Monte Carlo trips and sensitivity sweeps, like a logistics digital twin.">
+<meta name="claude:search" content="An interactive simulator of fresh tomato transport by truck across Nigeria, such as Kano to Lagos, with a 3D road scene of the truck, potholes, roadside trees, towns and buildings. Set route, road roughness and potholes, packaging (raffia baskets, liners, plastic crates, a gimballed pod), stacking, weather, cooling and vehicle faults, then watch an animated truck and see damage by stack layer, temperature and profit. It compares packaging methods with Monte Carlo trips and sensitivity sweeps, like a logistics digital twin.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
@@ -144,7 +144,16 @@ header p{max-width:70ch;margin:10px 0 0;color:#c9c7bf}
 .stage{display:grid;gap:18px}
 .card{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
 .card h3{font-size:17px;padding:12px 14px 0}
-#scene{display:block;width:100%;height:clamp(280px,34vw,360px);background:#87a9c9}
+.stagebox{position:relative;height:clamp(320px,42vw,480px);background:#87a9c9}
+#scene,#scene3d{position:absolute;inset:0;width:100%;height:100%;display:block}
+#scene3d{touch-action:none}
+.hud{position:absolute;left:10px;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none;font-size:13px;font-weight:600}
+.hud span{background:rgba(0,0,0,.6);color:#fff;padding:4px 9px;border-radius:5px}
+.hud .warn{background:#ffcf3a;color:#111}
+.views{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px 0}
+.views button{min-height:40px;padding:6px 12px;font-size:15px}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.views .chk{margin-left:auto}
 .play{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
 .play input[type=range]{flex:1 1 200px;accent-color:var(--tom);min-height:44px}
 .status{padding:0 14px 12px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 18px;font-variant-numeric:tabular-nums}
@@ -164,7 +173,17 @@ header p{max-width:70ch;margin:10px 0 0;color:#c9c7bf}
 </style>
 <section class="stage" aria-label="Trip simulation">
  <div class="card">
-  <canvas id="scene" aria-label="Side view of the truck and its stacked tomato load, coloured by damage"></canvas>
+  <div class="views" role="group" aria-label="View">
+   <button id="v3d" aria-pressed="true">3D road</button><button id="v2d" aria-pressed="false">2D side view</button>
+   <span id="camBtns" style="display:flex;gap:8px;flex-wrap:wrap"><button data-cam="chase">Chase</button><button data-cam="side">Side</button><button data-cam="front">Front</button><button data-cam="top">Top</button></span>
+   <label class="chk"><input type="checkbox" id="showDmg" checked> Tint damaged containers red</label>
+  </div>
+  <div class="stagebox" id="stagebox">
+   <canvas id="scene" aria-label="Side view of the truck and its stacked tomato load, coloured by damage"></canvas>
+   <div id="scene3d" aria-label="3D view of the truck on the road with roadside trees and buildings; drag to orbit, scroll or pinch to zoom"></div>
+   <div class="hud" id="hud"></div>
+  </div>
+  <div class="note" style="padding:6px 14px 0">3D: drag to look around, scroll or pinch to zoom. Roadside scenery follows where the truck is on the route (dry savanna in the north, palms and forest in the south, towns near each city). Potholes are drawn closer together than in reality so you can see them.</div>
   <div class="play">
    <button id="playBtn" aria-label="Play or pause">▶ Play</button>
    <input type="range" id="scrub" min="0" max="1000" value="1000" aria-label="Trip timeline">
@@ -286,8 +305,13 @@ footer{padding:26px 0 40px;font-size:13px;color:var(--mute)}
 </section>
 <footer><div class="wrap">Built from the research summary <i>Reducing Transport Damage to Fresh Tomatoes in Nigeria</i> (Dec 2026): Babarinsa et al. 2018 &amp; 2024; Kok et al./Wageningen 2019; Dari et al. 2018; Hinsch et al. 1993; Bwade/Kefas et al. 2024; Yami et al. 2025; Yamauchi et al. IFPRI 2026.</div></footer>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script>
 /*ENGINE*/
+</script>
+<script>
+/*SCENE3D*/
 </script>
 <script>
 {
@@ -470,8 +494,14 @@ function status(){
 
 // ---------- scene ----------
 const cv=$('scene'), ctx=cv.getContext('2d');
-let scroll=0, last=0, jolt=0, pitch=0, swingA=0, swingV=0;
+let hudT=1, scroll=0, last=0, jolt=0, pitch=0, swingA=0, swingV=0;
 function fitCanvas(){ const d=devicePixelRatio||1; cv.width=cv.clientWidth*d; cv.height=cv.clientHeight*d; ctx.setTransform(d,0,0,d,0,0); }
+let S3=null, view3d=false;
+try{ if(window.THREE && THREE.OrbitControls && window.make3D){ S3=make3D($('scene3d'),{E, getRes:()=>res, getP:()=>P, cur:()=>res?recAt(playT):null, cellAt, heatColor}); view3d=true; } }catch(err){ S3=null; view3d=false; }
+function setMode(three){ view3d = three && !!S3; $('scene3d').style.display=view3d?'block':'none'; cv.style.display=view3d?'none':'block'; $('hud').style.display=view3d?'flex':'none';
+  $('v3d').setAttribute('aria-pressed',view3d); $('v2d').setAttribute('aria-pressed',!view3d); $('camBtns').style.display=view3d?'flex':'none'; if(view3d) S3.resize(); else fitCanvas(); }
+const STOPL={breakdown:'⚠ Broken down',tyre:'⚠ Tyre burst',accident:'⚠ Accident',checkpoint:'Checkpoint stop','driver rest':'Driver rest','night park':'Parked overnight'};
+function hud(r){ const L=res.grid.length; $('hud').innerHTML=`<span>${esc(E.CONTAINERS[P.container].name)} · ${L} layers</span><span>${clockStr(r.t)}</span><span>${r.stop?'Stopped':Math.round(r.v)+' km/h'} · ${Math.round(r.km)} km</span><span>Pulp ${r.Tcore.toFixed(1)} °C</span>`+(r.stop?`<span class="${['breakdown','tyre','accident'].includes(r.stop)?'warn':''}">${esc(STOPL[r.stop]||r.stop)}</span>`:''); }
 function draw(){
   if(!res) return;
   const W=cv.clientWidth, H=cv.clientHeight, r=recAt(playT), f=res.mech+res.rot>0? (r.mech+r.rot)/(res.mech+res.rot):1;
@@ -547,7 +577,8 @@ function tick(now){
     if(playing){ playT=Math.min(1, playT + dt*num('speed')/25); $('scrub').value=Math.round(playT*1000); if(playT>=1){ playing=false; $('playBtn').textContent='▶ Play'; } status(); drawHeat(res.mech+res.rot>0?(r.mech+r.rot)/(res.mech+res.rot):1); mapPos(r.km); ['chVib','chTemp','chLoss'].forEach(id=>setCursor($(id), r.t-P.depart)); }
     if(!r.stop){ scroll += r.v*dt*(playing?4:0.6); if(r.sh>0 && Math.random()<0.08*r.sh*dt*20){ jolt=-Math.min(14,4+r.g*3); } if(r.lat>0 && Math.random()<0.05*r.lat*dt*20){ pitch=(Math.random()<.5?-1:1)*0.03*(1+P.driver); swingV += pitch*3*(1-P.gimbal.gDamp*0.6); } }
     jolt*=0.85; pitch*=0.94; swingV += -swingA*40*dt - swingV*(0.8+P.gimbal.gDamp*6)*dt; swingA += swingV*dt*8; swingA=Math.max(-0.25,Math.min(0.25,swingA));
-    draw();
+    if(view3d){ const ff=res.mech+res.rot>0?(r.mech+r.rot)/(res.mech+res.rot):1; S3.frame(dt, r, ff, playing, $('showDmg').checked); if((hudT+=dt)>0.2){ hudT=0; hud(r); } }
+    else draw();
   }
   requestAnimationFrame(tick);
 }
@@ -672,12 +703,14 @@ $('playBtn').addEventListener('click',()=>{ if(playT>=1) playT=0; playing=!playi
 $('scrub').addEventListener('input',e=>{ playT=e.target.value/1000; playing=false; $('playBtn').textContent='▶ Play'; const r=recAt(playT); status(); drawHeat(res.mech+res.rot>0?(r.mech+r.rot)/(res.mech+res.rot):1); mapPos(r.km); ['chVib','chTemp','chLoss'].forEach(id=>setCursor($(id), r.t-P.depart)); });
 $('cmpBtn').addEventListener('click',compare);
 $('swBtn').addEventListener('click',sweep);
-const ro=new ResizeObserver(()=>{ fitCanvas(); if(res){ drawCharts(); drawMap(); mapPos(recAt(playT).km); drawGimbal(); drawCompare(); } }); ro.observe(document.body);
+$('v3d').addEventListener('click',()=>setMode(true)); $('v2d').addEventListener('click',()=>setMode(false));
+document.querySelectorAll('[data-cam]').forEach(b=>b.addEventListener('click',()=>S3&&S3.setView(b.dataset.cam)));
+const ro=new ResizeObserver(()=>{ fitCanvas(); if(S3&&view3d) S3.resize(); if(res){ drawCharts(); drawMap(); mapPos(recAt(playT).km); drawGimbal(); drawCompare(); } }); ro.observe(document.body);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{ if(res){ drawCharts(); drawMap(); drawGimbal(); drawCompare(); }});
 new MutationObserver(()=>{ if(res){ drawCharts(); drawMap(); drawGimbal(); drawCompare(); }}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 
 // ---------- boot ----------
-loadSegs(); outputs(); fitCanvas(); runTrip(); calTable();
+loadSegs(); outputs(); fitCanvas(); runTrip(); calTable(); setMode(!!S3); if(!S3){ $('v3d').disabled=true; $('v3d').textContent='3D unavailable'; }
 playT=0; playing=!matchMedia('(prefers-reduced-motion: reduce)').matches; $('playBtn').textContent=playing?'❚❚ Pause':'▶ Play';
 if(!playing){ playT=1; $('scrub').value=1000; }
 requestAnimationFrame(tick);

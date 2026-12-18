@@ -4,11 +4,12 @@ An interactive web simulation of fresh-tomato transport by truck in Nigeria (e.g
 Set the route, road roughness and potholes, packaging, stack height, truck, weather and vehicle faults,
 then watch the load travel and see where and why the fruit is lost — and which packaging method pays best.
 
-It is a single self-contained `index.html` (no build tools or server needed). Open it in a browser, or host it with GitHub Pages.
+It is a single `index.html` (three.js r128 loads from cdnjs/jsDelivr; no build tools or server needed). Open it in a browser, or host it with GitHub Pages.
 
 ## Features
 
-- **Trip simulation** – time-stepped every 2 min over each route leg; animated side view of the truck with every stack cell coloured by damage; route map; layer × bed-position damage heatmap; vibration, pulp/air temperature and loss charts; trip event log.
+- **3D road scene** (three.js) – the truck and its stacked load on a textured highway with potholes, roadside trees that change with the region (savanna acacia and baobab in the north, palms and forest in the south), towns and villages with houses and shops near each city, poles, green city signs, checkpoints, breakdown triangles, day/night sun and headlights. Drag to orbit; chase/side/front/top cameras; the gimbal pod crates visibly stay level.
+- **Trip simulation** – time-stepped every 2 min over each route leg; 2D animated side view of the truck with every stack cell coloured by damage; route map; layer × bed-position damage heatmap; vibration, pulp/air temperature and loss charts; trip event log.
 - **Packaging options** – raffia basket, basket + paper liner, basket + liner + interlayer boards, plastic crate (RPC), nestable basket-size crate, and the **Gimbal Pod** (insulated, cooled, monitored box with crates on passive gimbals and spring-damper isolators).
 - **Truck & driving** – open/covered/refrigerated body, leaf-spring vs air suspension, overloading, truck condition, driving style, departure time, night driving.
 - **Weather** – origin/destination daytime highs, night drop, humidity, rain, cooling setpoint.
@@ -48,7 +49,8 @@ Damaged share = `1 − e^(−D)`. Bruised tissue rots with a Q10 temperature dep
 ```
 index.html                 built, self-contained page (open this)
 src/engine.js              simulation engine (also runs in Node)
-src/index.template.html    UI template; build.py inlines the engine
+src/scene3d.js             3D roadside scene (three.js)
+src/index.template.html    UI template; build.py inlines engine + scene
 build.py                   python3 build.py  -> regenerates index.html
 tools/calibrate.js         fits damage constants to the trial data
 tools/show.js              prints per-container results for given constants
