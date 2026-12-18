@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato haul simulator</title>
+<meta name="claude:search" content="An interactive simulator of fresh tomato transport by truck across Nigeria, such as Kano to Lagos. Set route, road roughness and potholes, packaging (raffia baskets, liners, plastic crates, a gimballed pod), stacking, weather, cooling and vehicle faults, then watch an animated truck and see damage by stack layer, temperature and profit. It compares packaging methods with Monte Carlo trips and sensitivity sweeps, like a logistics digital twin.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#141513);--ink:light-dark(#1b1c19,#ecebe6);--mute:light-dark(#5d5f58,#a3a49c);
+--line:light-dark(#dedcd4,#33352f);--panel:light-dark(#f4f2ec,#1d1f1b);--road:#1d1f1b;--roadink:#f3f1ea;
+--tom:light-dark(#d93a22,#f05a3f);--straw:light-dark(#e8d49a,#8d7a45);--leaf:light-dark(#2f7d32,#5cb85f);
+--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#008a17,#0aac23)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0}
+h2{font-size:clamp(26px,3.4vw,36px)}
+.wrap{max-width:1320px;margin:0 auto;padding:0 20px}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--panel);padding:9px 14px;min-height:44px}
+button.go{background:var(--tom);border-color:var(--tom);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid var(--s4);outline-offset:2px}
+.scroll{overflow-x:auto}small,.note{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--road);color:var(--roadink);padding:26px 0 22px}
+header h1{font-size:clamp(34px,5vw,52px)}
+header p{max-width:70ch;margin:10px 0 0;color:#c9c7bf}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:20px}
+.kpi{border-left:3px solid #4a4c45;padding:2px 12px}
+.kpi b{display:block;font-size:clamp(26px,3vw,34px);line-height:1.1;font-weight:800}
+.kpi span{font-size:13px;color:#a9a79f}
+.kpi.hero{border-color:var(--tom)}
+.kpi.hero b{color:#ff8a70}
+</style>
+<header>
+ <div class="wrap">
+  <h1>Tomato haul simulator</h1>
+  <p>Load a truck, pick the road, the packaging and the weather, and watch what happens to the fruit, layer by layer. The default trip is calibrated to the Kano → Mile 12 truck trials (raffia ≈ 41% damage, crates ≈ 5%).</p>
+  <div class="kpis" id="kpis"></div>
+ </div>
+</header>
+
+<style>
+.main{display:grid;grid-template-columns:330px minmax(0,1fr);gap:22px;margin-top:20px}
+@media(max-width:960px){.main{grid-template-columns:minmax(0,1fr)}.stage{order:-1}.ctrl{max-height:none!important;position:static!important}}
+.ctrl{position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.ctrl details{border-bottom:1px solid var(--line)}
+.ctrl summary{padding:12px 14px;font-weight:600;cursor:pointer;min-height:44px;list-style-position:inside}
+.ctrl .body{padding:0 14px 14px;display:grid;gap:10px}
+.f{display:grid;gap:3px}
+.f label{font-size:14px;display:flex;justify-content:space-between;gap:8px}
+.f label output{color:var(--mute);font-variant-numeric:tabular-nums}
+.f select,.f input[type=number]{width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);min-height:40px}
+.f input[type=range]{width:100%;accent-color:var(--tom);min-height:30px}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;min-height:36px}
+.chk input{width:20px;height:20px;accent-color:var(--tom)}
+.segs{width:100%;border-collapse:collapse;font-size:13px}
+.segs td,.segs th{padding:3px 2px;text-align:left}
+.segs input{width:52px;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:14px}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px}
+.btnrow button{flex:1 1 auto}
+</style>
+<div class="wrap main">
+<aside class="ctrl" aria-label="Simulation settings">
+ <div class="body" style="padding-top:14px">
+  <div class="btnrow"><button class="go" id="runBtn">Run trip</button><button id="newTrip" title="Same settings, new random faults and potholes">New random trip</button></div>
+  <div class="f"><label for="preset">Quick scenario</label>
+   <select id="preset"><option value="">— choose —</option><option value="cal">Calibration trial (2018 Kano→Mile 12)</option><option value="rain">Rainy season, rough roads</option><option value="hot">Dry-season heat, old truck</option><option value="best">Careful haul: air suspension, no night driving</option></select></div>
+ </div>
+ <details open><summary>Route &amp; road</summary><div class="body">
+  <div class="f"><label for="route">Route</label><select id="route"></select></div>
+  <div class="scroll"><table class="segs" id="segTable"></table></div>
+  <small>Roughness (IRI m/km), potholes per km and cruise speed are illustrative starting values. Edit them to match the road as it is today.</small>
+  <div class="f"><label for="phMul">Pothole multiplier <output id="phMulO"></output></label><input type="range" id="phMul" min="0.25" max="3" step="0.05" value="1"></div>
+ </div></details>
+ <details open><summary>Cargo &amp; packaging</summary><div class="body">
+  <div class="f"><label for="cargoT">Tomatoes to move (tonnes) <output id="cargoTO"></output></label><input type="range" id="cargoT" min="2" max="60" step="1" value="20"></div>
+  <div class="f"><label for="container">Packaging</label><select id="container"></select></div>
+  <div class="f"><label for="layers">Stack height (layers) <output id="layersO"></output></label><input type="range" id="layers" min="2" max="8" step="1" value="5"></div>
+  <div class="f"><label for="ripeness">Ripeness when loaded</label><select id="ripeness"><option value="mature-green">Mature green</option><option value="breaker">Breaker</option><option value="turning" selected>Turning</option><option value="pink">Pink</option><option value="red">Red ripe</option></select></div>
+ </div></details>
+ <details><summary>Truck &amp; driving</summary><div class="body">
+  <div class="f"><label for="body">Truck body</label><select id="body"></select></div>
+  <div class="f"><label for="suspension">Suspension</label><select id="suspension"><option value="leaf">Leaf spring (typical 12-wheeler)</option><option value="air">Air ride</option></select></div>
+  <div class="f"><label for="overload">Overloading <output id="overloadO"></output></label><input type="range" id="overload" min="0" max="60" step="5" value="10"></div>
+  <div class="f"><label for="truckCond">Truck condition</label><select id="truckCond"><option value="good">Good (serviced)</option><option value="average" selected>Average</option><option value="poor">Poor</option></select></div>
+  <div class="f"><label for="driver">Driving style <output id="driverO"></output></label><input type="range" id="driver" min="0.75" max="1.25" step="0.05" value="1"></div>
+  <div class="f"><label for="depart">Departure hour <output id="departO"></output></label><input type="range" id="depart" min="0" max="23" step="1" value="6"></div>
+  <label class="chk"><input type="checkbox" id="nightDriving" checked> Drive through the night</label>
+ </div></details>
+ <details><summary>Weather</summary><div class="body">
+  <div class="f"><label for="tNorth">Daytime high at origin (°C) <output id="tNorthO"></output></label><input type="range" id="tNorth" min="20" max="44" step="1" value="35"></div>
+  <div class="f"><label for="tSouth">Daytime high at destination (°C) <output id="tSouthO"></output></label><input type="range" id="tSouth" min="20" max="40" step="1" value="31"></div>
+  <div class="f"><label for="nightDrop">Night-time drop (°C) <output id="nightDropO"></output></label><input type="range" id="nightDrop" min="2" max="18" step="1" value="10"></div>
+  <div class="f"><label for="rhNorth">Humidity at origin (%) <output id="rhNorthO"></output></label><input type="range" id="rhNorth" min="10" max="90" step="5" value="30"></div>
+  <div class="f"><label for="rhSouth">Humidity at destination (%) <output id="rhSouthO"></output></label><input type="range" id="rhSouth" min="30" max="95" step="5" value="75"></div>
+  <div class="f"><label for="rain">Rain likelihood <output id="rainO"></output></label><input type="range" id="rain" min="0" max="1" step="0.05" value="0.1"></div>
+  <div class="f"><label for="setpoint">Cooling setpoint (°C) <output id="setpointO"></output></label><input type="range" id="setpoint" min="6" max="20" step="0.5" value="13"></div>
+ </div></details>
+ <details><summary>Faults &amp; delays</summary><div class="body">
+  <label class="chk"><input type="checkbox" id="faults" checked> Random vehicle faults and accidents</label>
+  <div class="f"><label for="breakRate">Breakdowns per 1,000 km <output id="breakRateO"></output></label><input type="range" id="breakRate" min="0" max="3" step="0.05" value="0.7"></div>
+  <div class="f"><label for="tyreRate">Tyre bursts per 1,000 km <output id="tyreRateO"></output></label><input type="range" id="tyreRate" min="0" max="2" step="0.05" value="0.35"></div>
+  <div class="f"><label for="reeferFail">Cooling-unit failure chance per trip <output id="reeferFailO"></output></label><input type="range" id="reeferFail" min="0" max="0.6" step="0.02" value="0.12"></div>
+  <div class="f"><label for="accidentRate">Accidents per 1,000 km <output id="accidentRateO"></output></label><input type="range" id="accidentRate" min="0" max="0.1" step="0.005" value="0.015"></div>
+  <div class="f"><label for="checkpoints">Checkpoints per 1,000 km <output id="checkpointsO"></output></label><input type="range" id="checkpoints" min="0" max="40" step="1" value="12"></div>
+  <div class="f"><label for="checkpointMin">Average checkpoint stop (min) <output id="checkpointMinO"></output></label><input type="range" id="checkpointMin" min="2" max="90" step="1" value="20"></div>
+  <label class="chk"><input type="checkbox" id="monitoring" checked> Live temperature monitoring with alarms</label>
+ </div></details>
+ <details><summary>Gimbal pod design</summary><div class="body">
+  <label class="chk"><input type="checkbox" id="isoOn" checked> Spring-damper isolators under the gimbal frame</label>
+  <div class="f"><label for="fn">Isolator natural frequency (Hz) <output id="fnO"></output></label><input type="range" id="fn" min="0.8" max="12" step="0.1" value="2.2"></div>
+  <div class="f"><label for="zeta">Isolator damping ratio <output id="zetaO"></output></label><input type="range" id="zeta" min="0.05" max="0.8" step="0.01" value="0.35"></div>
+  <div class="f"><label for="arm">Gimbal pendulum arm (m) <output id="armO"></output></label><input type="range" id="arm" min="0.1" max="1" step="0.05" value="0.35"></div>
+  <div class="f"><label for="gDamp">Gimbal swing damping <output id="gDampO"></output></label><input type="range" id="gDamp" min="0" max="1" step="0.05" value="0.5"></div>
+  <div class="f"><label for="reduce">Turning/braking force removed <output id="reduceO"></output></label><input type="range" id="reduce" min="0" max="0.95" step="0.05" value="0.85"></div>
+  <div class="f"><label for="podPerLayer">Crates per layer in the pod <output id="podPerLayerO"></output></label><input type="range" id="podPerLayer" min="20" max="100" step="2" value="60"></div>
+  <div class="f"><label for="podCrateKg">Tomatoes per crate (kg) <output id="podCrateKgO"></output></label><input type="range" id="podCrateKg" min="8" max="30" step="1" value="20"></div>
+  <label class="chk"><input type="checkbox" id="podCooling" checked> Pod has active cooling</label>
+ </div></details>
+ <details><summary>Prices &amp; costs (₦)</summary><div class="body">
+  <div class="f"><label for="price">Price per 50 kg basket at market</label><input type="number" id="price" value="40000" step="1000" min="0"></div>
+  <div class="f"><label for="premium">Premium for crate-protected fruit (%) <output id="premiumO"></output></label><input type="range" id="premium" min="0" max="40" step="1" value="0"></div>
+  <div class="f"><label for="fuelPrice">Diesel per litre</label><input type="number" id="fuelPrice" value="1250" step="10" min="0"></div>
+  <div class="f"><label for="lpkm">Fuel use (L/km) <output id="lpkmO"></output></label><input type="range" id="lpkm" min="0.25" max="0.7" step="0.01" value="0.42"></div>
+  <div class="f"><label for="crewCost">Crew, loading &amp; fees per truck</label><input type="number" id="crewCost" value="120000" step="5000" min="0"></div>
+  <div class="f"><label for="coolCostPerKm">Cooling cost per km</label><input type="number" id="coolCostPerKm" value="180" step="10" min="0"></div>
+  <div class="f"><label for="podCapex">Pod build cost (per truck)</label><input type="number" id="podCapex" value="45000000" step="500000" min="0"></div>
+  <div class="f"><label for="podTrips">Pod life (trips) <output id="podTripsO"></output></label><input type="range" id="podTrips" min="50" max="1500" step="50" value="600"></div>
+  <div class="f"><label for="dwellDays">Days at market before sale <output id="dwellDaysO"></output></label><input type="range" id="dwellDays" min="0" max="5" step="1" value="2"></div>
+  <small>Prices are sample values for a 2026 trip. Swap in what you are seeing at Mile 12.</small>
+ </div></details>
+</aside>
+
+<style>
+.stage{display:grid;gap:18px}
+.card{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.card h3{font-size:17px;padding:12px 14px 0}
+#scene{display:block;width:100%;height:clamp(280px,34vw,360px);background:#87a9c9}
+.play{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+.play input[type=range]{flex:1 1 200px;accent-color:var(--tom);min-height:44px}
+.status{padding:0 14px 12px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 18px;font-variant-numeric:tabular-nums}
+.status b{font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}
+@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+#map{width:100%;height:330px;display:block}
+.heat{display:grid;gap:3px;padding:12px 14px}
+.heat .cell{border-radius:4px;padding:8px 4px;text-align:center;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.heat .lab{font-size:13px;color:var(--mute);align-self:center}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+.chart svg{width:100%;height:170px;display:block}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;opacity:0;transition:opacity .1s;z-index:9;max-width:260px}
+.log{max-height:220px;overflow:auto;padding:4px 14px 12px;font-size:14px}
+.log div{padding:5px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px}
+.log .tag{font-size:12px;font-weight:600;border-radius:4px;padding:1px 6px;margin-right:6px}
+</style>
+<section class="stage" aria-label="Trip simulation">
+ <div class="card">
+  <canvas id="scene" aria-label="Side view of the truck and its stacked tomato load, coloured by damage"></canvas>
+  <div class="play">
+   <button id="playBtn" aria-label="Play or pause">▶ Play</button>
+   <input type="range" id="scrub" min="0" max="1000" value="1000" aria-label="Trip timeline">
+   <select id="speed" aria-label="Playback speed"><option value="0.5">Slow</option><option value="1" selected>Normal</option><option value="2.5">Fast</option></select>
+  </div>
+  <div class="status" id="status"></div>
+ </div>
+ <div class="two">
+  <div class="card"><h3>Route progress</h3><svg id="map" role="img" aria-label="Schematic map of Nigeria with the route"></svg></div>
+  <div class="card"><h3>Damage across the load</h3><div class="heat" id="heat"></div><div class="note" style="padding:0 14px 12px" id="heatNote"></div></div>
+ </div>
+ <div class="charts">
+  <div class="card chart"><h3>Vertical vibration (g RMS)</h3><svg id="chVib"></svg></div>
+  <div class="card chart"><h3>Fruit pulp vs air temperature (°C)</h3><svg id="chTemp"></svg></div>
+  <div class="card chart"><h3>Cumulative loss (% of fruit)</h3><svg id="chLoss"></svg></div>
+ </div>
+ <div class="card"><h3>Trip log</h3><div class="log" id="log"></div></div>
+</section>
+</div>
+<div class="tip" id="tip"></div>
+
+<style>
+.band{margin-top:44px;padding:36px 0;border-top:1px solid var(--line)}
+.band.alt{background:var(--panel)}
+.lead{max-width:72ch;color:var(--mute);margin:10px 0 18px}
+.cmp{display:grid;gap:12px}
+.row{display:grid;grid-template-columns:200px minmax(0,1fr) 260px;gap:14px;align-items:center}
+@media(max-width:760px){.row{grid-template-columns:minmax(0,1fr)}}
+.row .nm{font-weight:600;display:flex;gap:8px;align-items:center}
+.sw{width:12px;height:12px;border-radius:3px;flex:none}
+.bar{position:relative;height:26px;background:var(--line);border-radius:4px;margin-right:62px}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:0 4px 4px 0}
+.bar u{position:absolute;top:50%;height:2px;background:var(--ink);text-decoration:none}
+.bar em{position:absolute;right:-60px;top:2px;font-style:normal;font-weight:600;font-size:14px}
+.row .ec{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.row .ec b{color:var(--ink)}
+.verdict{margin-top:18px;padding:16px;border-left:4px solid var(--tom);background:var(--bg);border-radius:0 10px 10px 0;max-width:900px}
+.prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:10px 0;max-width:420px}
+.prog i{display:block;height:100%;width:0;background:var(--tom)}
+</style>
+<section class="band" id="compare">
+ <div class="wrap">
+  <h2>Which way of packing pays best on this trip?</h2>
+  <p class="lead">Runs every packaging option through the same route, weather and fault settings many times over (Monte Carlo), so a lucky or unlucky trip does not decide the answer. Bars show the average saleable share; the black line spans the worst 10% to the best 10% of trips.</p>
+  <div class="btnrow" style="max-width:520px"><button class="go" id="cmpBtn">Compare all methods</button>
+   <select id="cmpN" aria-label="Trips per method"><option value="20">20 trips each</option><option value="50" selected>50 trips each</option><option value="120">120 trips each</option></select></div>
+  <div class="prog"><i id="cmpProg"></i></div>
+  <div class="cmp" id="cmpOut"></div>
+  <div class="verdict" id="verdict" hidden></div>
+ </div>
+</section>
+
+<section class="band alt" id="sweep">
+ <div class="wrap">
+  <h2>Stress test: what breaks each method?</h2>
+  <p class="lead">Push one condition across a range and watch how saleable fruit changes for every packaging option. Everything else stays at your current settings, with faults included.</p>
+  <div class="btnrow" style="max-width:620px">
+   <select id="swVar" aria-label="Variable to sweep">
+    <option value="phMul">Pothole density</option><option value="iri">Road roughness (added IRI)</option><option value="tNorth">Daytime heat</option>
+    <option value="layers">Stack height</option><option value="overload">Overloading</option><option value="breakRate">Breakdown rate</option><option value="dist">Trip distance</option><option value="ripe">Ripeness at loading</option></select>
+   <button class="go" id="swBtn">Run stress test</button></div>
+  <div class="prog"><i id="swProg"></i></div>
+  <div class="card chart" style="margin-top:8px"><svg id="chSweep" style="height:340px"></svg><div id="swLegend" class="status" style="padding-top:8px"></div></div>
+ </div>
+</section>
+
+<style>
+.lab3{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:860px){.lab3{grid-template-columns:minmax(0,1fr)}}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+.facts div{border-left:3px solid var(--line);padding:2px 10px}
+.facts b{display:block;font-size:26px;font-weight:800;line-height:1.15}
+.facts span{font-size:13px;color:var(--mute)}
+.notes li{margin:0 0 10px}
+</style>
+<section class="band" id="gimbal">
+ <div class="wrap">
+  <h2>Gimbal pod lab: what the gimbal fixes, and what it doesn't</h2>
+  <p class="lead">A passive (pendulum) gimbal keeps each crate lined up with the combined pull of gravity and the truck's acceleration, so fruit stops sliding sideways in bends and under braking. It does almost nothing against the up-and-down road vibration that causes most damage. That job needs springs and dampers under the frame. The curve shows how much vibration those isolators let through at each frequency.</p>
+  <div class="lab3">
+   <div class="card chart"><h3>Isolator transmissibility vs road vibration peaks</h3><svg id="chTr" style="height:300px"></svg><div class="note" style="padding:0 14px 12px">Below 1 the isolator cuts vibration; above 1 it amplifies it. Grey bars mark the spectral peaks measured on leaf-spring trucks (≈1.5, 3.5, 9, 18, 25 Hz).</div></div>
+   <div>
+    <div class="facts" id="gFacts"></div>
+    <ul class="notes" id="gNotes"></ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<style>
+table.cal{border-collapse:collapse;width:100%;font-size:15px}
+table.cal th,table.cal td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+table.cal td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px}
+.cols ul{padding-left:18px}
+footer{padding:26px 0 40px;font-size:13px;color:var(--mute)}
+</style>
+<section class="band alt" id="model">
+ <div class="wrap">
+  <h2>How the model works, and how far to trust it</h2>
+  <p class="lead">A semi-empirical damage model, time-stepped every 2 minutes for each cell of the load (stack layer × front, middle and rear of the bed). Four mechanical drivers add up a damage dose D, and the damaged share is 1 − e<sup>−D</sup>. Bruised tissue then rots at a rate that doubles to triples for every 10 °C.</p>
+  <div class="scroll"><table class="cal" id="calTable"></table></div>
+  <div class="cols" style="margin-top:26px">
+   <div><h3>Drivers in the model</h3><ul>
+    <li><b>Vibration</b>: RMS g rises with road roughness (IRI) and speed (0.05–0.25 g range reported for Nigerian trucks), is about 1.25× worse at the rear of the bed, grows up the stack, and is softened by air suspension.</li>
+    <li><b>Pothole shocks</b>: random impacts per km; the top layer of open baskets bounces hardest.</li>
+    <li><b>Compression</b>: baskets have no load path, so the fruit carries the layers above; crates and boards carry it through their walls.</li>
+    <li><b>Turning and braking</b>: sideways and fore–aft forces rub fruit against rough raffia walls; the gimbal removes most of this force.</li>
+    <li><b>Heat</b>: open-bed sun, respiration heat trapped in deep baskets, breakdowns in the open, cooling-unit faults; chilling below 10 °C.</li>
+   </ul></div>
+   <div><h3>Limits to keep in mind</h3><ul>
+    <li>Calibrated on essentially one trial series (Kano → Mile 12); liner, board and gimbal effects are model extrapolations, not measured results.</li>
+    <li>No measured vibration spectrum for Nigerian tomato trucks exists yet; the road peaks come from US, Japanese and Sri Lankan trucks.</li>
+    <li>Road values per segment, prices and fault rates are sample inputs. Replace them with your own observations.</li>
+    <li>Use this to rank options and design field trials, not as a forecast of a specific trip.</li>
+   </ul></div>
+  </div>
+ </div>
+</section>
+<footer><div class="wrap">Built from the research summary <i>Reducing Transport Damage to Fresh Tomatoes in Nigeria</i> (Dec 2026): Babarinsa et al. 2018 &amp; 2024; Kok et al./Wageningen 2019; Dari et al. 2018; Hinsch et al. 1993; Bwade/Kefas et al. 2024; Yami et al. 2025; Yamauchi et al. IFPRI 2026.</div></footer>
+
+<script>
+// ===== Tomato transport simulation engine =====
+// Semi-empirical model. Calibrated so that the default Kano→Mile 12 scenario reproduces
+// Babarinsa et al. (2018): raffia ≈41% damage (bottom ≈50, middle ≈37, top ≈46), plastic crate ≈5%.
+const ENGINE = (() => {
+  const CITIES = {
+    Kano:[12.00,8.52], Zaria:[11.09,7.72], Kaduna:[10.52,7.44], Minna:[9.61,6.56], Bida:[9.08,6.01],
+    Mokwa:[9.29,5.05], Jebba:[9.13,4.82], Ilorin:[8.50,4.55], Ogbomosho:[8.13,4.24], Oyo:[7.85,3.93],
+    Ibadan:[7.38,3.94], 'Lagos (Mile 12)':[6.60,3.39], Jos:[9.90,8.86], Akwanga:[8.91,8.39], Abuja:[9.06,7.49],
+    Lokoja:[7.80,6.74], Okene:[7.55,6.24], Akure:[7.25,5.19], Ife:[7.48,4.56], Lafia:[8.49,8.52],
+    Makurdi:[7.73,8.54], Otukpo:[7.19,8.13], Enugu:[6.45,7.50], Aba:[5.11,7.37], 'Port Harcourt':[4.82,7.03],
+    Bauchi:[10.31,9.84], Gombe:[10.29,11.17]
+  };
+  // Road presets are ILLUSTRATIVE defaults: iri = roughness (m/km), ph = potholes per km, v = cruise km/h, curv = turns/braking events per km
+  const S = (from,to,km,iri,ph,v,curv)=>({from,to,km,iri,ph,v,curv});
+  const ROUTES = {
+    'kano-lagos': {name:'Kano → Lagos (Mile 12)', segs:[
+      S('Kano','Zaria',150,4,0.3,75,0.25), S('Zaria','Kaduna',80,3.5,0.25,75,0.3),
+      S('Kaduna','Minna',240,6,1.0,60,0.45), S('Minna','Bida',85,7,1.6,50,0.5),
+      S('Bida','Mokwa',105,7.5,1.8,45,0.5), S('Mokwa','Jebba',30,6,1.0,50,0.6),
+      S('Jebba','Ilorin',90,6,1.2,55,0.5), S('Ilorin','Ogbomosho',55,4,0.5,65,0.35),
+      S('Ogbomosho','Oyo',55,4,0.5,65,0.35), S('Oyo','Ibadan',50,4.5,0.6,60,0.4),
+      S('Ibadan','Lagos (Mile 12)',120,3.5,0.5,45,0.8)]},
+    'jos-lagos': {name:'Jos → Lagos (Mile 12)', segs:[
+      S('Jos','Akwanga',130,5.5,1.0,55,0.6), S('Akwanga','Abuja',170,4.5,0.6,65,0.4),
+      S('Abuja','Lokoja',195,6.5,1.5,55,0.45), S('Lokoja','Okene',60,6,1.2,50,0.6),
+      S('Okene','Akure',200,6,1.0,55,0.55), S('Akure','Ife',110,5,0.8,60,0.5),
+      S('Ife','Ibadan',85,4.5,0.6,60,0.4), S('Ibadan','Lagos (Mile 12)',120,3.5,0.5,45,0.8)]},
+    'jos-ph': {name:'Jos → Port Harcourt', segs:[
+      S('Jos','Lafia',160,5.5,1.0,55,0.6), S('Lafia','Makurdi',110,6,1.2,55,0.45),
+      S('Makurdi','Otukpo',85,6.5,1.4,50,0.45), S('Otukpo','Enugu',145,6,1.2,55,0.55),
+      S('Enugu','Aba',165,5.5,1.0,55,0.45), S('Aba','Port Harcourt',65,5,0.9,45,0.7)]},
+    'kano-abuja': {name:'Kano → Abuja', segs:[
+      S('Kano','Zaria',150,4,0.3,75,0.25), S('Zaria','Kaduna',80,3.5,0.25,75,0.3), S('Kaduna','Abuja',180,4,0.5,70,0.35)]},
+    'gombe-lagos': {name:'Gombe → Lagos (Mile 12)', segs:[
+      S('Gombe','Bauchi',150,5,0.8,60,0.4), S('Bauchi','Jos',120,5.5,1.0,55,0.6), S('Jos','Akwanga',130,5.5,1.0,55,0.6),
+      S('Akwanga','Abuja',170,4.5,0.6,65,0.4), S('Abuja','Lokoja',195,6.5,1.5,55,0.45), S('Lokoja','Okene',60,6,1.2,50,0.6),
+      S('Okene','Akure',200,6,1.0,55,0.55), S('Akure','Ife',110,5,0.8,60,0.5), S('Ife','Ibadan',85,4.5,0.6,60,0.4),
+      S('Ibadan','Lagos (Mile 12)',120,3.5,0.5,45,0.8)]}
+  };
+
+  // Containers. unitKg = net tomato per unit; lp = share of stack load carried by container walls (not fruit);
+  // wall = wall roughness/abrasion index; fill = fruit depth (m); T = vibration transmissibility of the unit;
+  // top = extra bounce of unrestrained top layer; vent = ventilation (0-1); perLayer = units per layer on a 12-wheeler bed;
+  // cost = ₦ per unit per trip (purchase amortised or rent); ret = share of return-trip fuel needed to bring empties back
+  const CONTAINERS = {
+    raffia:      {name:'Raffia basket', unitKg:50, lp:0.00, wall:1.00, fill:0.45, T:1.15, top:1.0, vent:0.35, perLayer:100, cost:1500, ret:0.03, cap:'open'},
+    lined:       {name:'Basket + paper liner', unitKg:50, lp:0.00, wall:0.55, fill:0.45, T:1.10, top:0.95, vent:0.30, perLayer:100, cost:1800, ret:0.03, cap:'open'},
+    boards:      {name:'Basket + liner + interlayer boards', unitKg:50, lp:0.55, wall:0.55, fill:0.45, T:1.05, top:0.9, vent:0.30, perLayer:100, cost:2100, ret:0.08, cap:'open'},
+    rpc:         {name:'Plastic crate (RPC)', unitKg:25, lp:0.95, wall:0.18, fill:0.26, T:0.85, top:0.55, vent:0.75, perLayer:100, cost:350, ret:0.60, cap:'lid'},
+    nestable:    {name:'Nestable basket-size crate', unitKg:40, lp:0.92, wall:0.20, fill:0.30, T:0.88, top:0.6, vent:0.70, perLayer:100, cost:500, ret:0.15, cap:'lid'},
+    pod:         {name:'Gimbal Pod (your design)', unitKg:20, lp:1.00, wall:0.18, fill:0.22, T:0.85, top:0.55, vent:0.85, perLayer:60, cost:300, ret:0.0, cap:'lid', gimbal:true}
+  };
+  const BODIES = {
+    open:   {name:'Open bed + tarpaulin', solar:4.5, insul:0, tau:2.5, cooled:false},
+    vented: {name:'Covered, ventilated body', solar:2.0, insul:0.2, tau:3.5, cooled:false},
+    reefer: {name:'Refrigerated (reefer)', solar:0.5, insul:0.8, tau:5, cooled:true},
+    pod:    {name:'Insulated pod + cooling', solar:0.3, insul:0.85, tau:6, cooled:true},
+    podPassive: {name:'Insulated pod, no cooling', solar:0.3, insul:0.85, tau:6, cooled:false}
+  };
+  const RIPE = {'mature-green':0.55,'breaker':0.75,'turning':1.0,'pink':1.3,'red':1.7};
+
+  function rng(seed){ let a = seed>>>0; return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+  const expo = (r,mean)=>-Math.log(1-r())*mean;
+  const poisson = (r,lam)=>{ if(lam<=0) return 0; if(lam>30) return Math.max(0,Math.round(lam+Math.sqrt(lam)*gauss(r))); let L=Math.exp(-lam),k=0,p=1; do{k++;p*=r();}while(p>L); return k-1; };
+  const gauss = r=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r());
+
+  // Mass-spring-damper transmissibility
+  const trans = (f,fn,z)=>{ const r=f/fn; return Math.sqrt((1+(2*z*r)**2)/((1-r*r)**2+(2*z*r)**2)); };
+  // Road vertical spectrum shape on leaf-spring trucks (Hinsch 1993 peaks: 3.5, 9, 18, 25 Hz)
+  const ROAD_PEAKS = [[1.5,0.10],[3.5,0.45],[9,0.22],[18,0.13],[25,0.10]];
+  function isolation(g){ // returns {vib, shock} multipliers for the pod's spring-damper isolators
+    if(!g || !g.isoOn) return {vib:1,shock:1};
+    let s=0; for(const [f,w] of ROAD_PEAKS) s+=w*trans(f,g.fn,g.zeta)**2;
+    const vib=Math.sqrt(s);
+    // pothole pulse ~30 ms half-sine → dominant content ~15 Hz; plus some low-frequency bounce
+    const shock=Math.min(1.6, 0.6*trans(15,g.fn,g.zeta)+0.4*trans(2.5,g.fn,g.zeta));
+    return {vib,shock};
+  }
+  const pendulumHz = arm => Math.sqrt(9.81/Math.max(0.05,arm))/(2*Math.PI);
+
+  // Calibration constants (tuned in calibrate.js)
+  const KK = {kv:0.0586, ks:0.0000589, kc:0.00186, kl:0.004, r20:0.0016, q10:2.5, kw:0.001};
+
+  function satVP(T){ return 0.6108*Math.exp(17.27*T/(T+237.3)); }
+
+  function defaults(){
+    return {
+      route:'kano-lagos', segs:null, cargoKg:20000, container:'raffia', body:'open', layers:5,
+      ripeness:'turning', suspension:'leaf', overload:10, truckCond:'average', driver:1.0,
+      depart:6, nightDriving:true, tNorth:35, tSouth:31, nightDrop:10, rhNorth:30, rhSouth:75, rain:0.1,
+      setpoint:13, checkpoints:12, checkpointMin:20, faults:true,
+      breakRate:null, tyreRate:0.35, reeferFail:0.12, accidentRate:0.015, monitoring:true,
+      gimbal:{isoOn:true, fn:2.2, zeta:0.35, arm:0.35, gDamp:0.5, reduce:0.85},
+      price:40000, premium:0, fuelPrice:1250, lpkm:0.42, crewCost:120000, coolCostPerKm:180,
+      podCapex:45000000, podTrips:600, podPerLayer:60, podCrateKg:20, podCooling:true, dwellDays:2, seed:1, recordEvery:10
+    };
+  }
+
+  function prepSegs(p){ return (p.segs || ROUTES[p.route].segs).map(s=>({...s})); }
+
+  function run(p, opt={}){
+    const K = Object.assign({}, KK, p.K||{});
+    const r = rng(p.seed||1);
+    const C = {...CONTAINERS[p.container]};
+    if(p.container==='pod'){ C.perLayer = p.podPerLayer ?? 60; C.unitKg = p.podCrateKg ?? 20; }
+    const B = BODIES[p.container==='pod' ? (p.podCooling===false ? 'podPassive' : 'pod') : p.body];
+    const segs = prepSegs(p);
+    const totalKm = segs.reduce((a,s)=>a+s.km,0);
+    const L = Math.max(1, Math.round(p.layers));
+    const P = 3; // bed positions front / middle / rear
+    const posF = [0.85,1.0,1.25];
+    const S0 = RIPE[p.ripeness]||1;
+    const susp = p.suspension==='air' ? {v:0.6,s:0.65} : {v:1,s:1};
+    const ov = 1 + Math.max(0,p.overload)/100*0.6; // overloading stiffens / bottoms-out leaf springs
+    const iso = C.gimbal ? isolation(p.gimbal) : {vib:1,shock:1};
+    const latRed = C.gimbal ? p.gimbal.reduce : 0;
+    const swing = C.gimbal ? (1-p.gimbal.gDamp)**2*0.6 : 0; // undamped pendulum → crate-to-crate knocks after shocks
+    const layerAmp = C.lp>0.5 ? 0.06 : 0.12;
+    const capUnits = C.perLayer * L;
+    const unitsNeeded = Math.ceil(p.cargoKg / C.unitKg);
+    const trucks = Math.max(1, Math.ceil(unitsNeeded / capUnits));
+    const unitsPerTruck = Math.min(capUnits, Math.ceil(unitsNeeded/trucks));
+    const cargoPerTruck = unitsPerTruck*C.unitKg;
+    const fillShare = unitsPerTruck / capUnits; // partially filled top layer etc.
+
+    // cell state
+    const D = Array.from({length:L},()=>new Float64Array(P));
+    const R = Array.from({length:L},()=>new Float64Array(P)); // rot fraction
+    let wl = 0, chill = 0, wet = 0;
+
+    const brate = p.breakRate ?? ({good:0.25, average:0.7, poor:1.6}[p.truckCond]||0.7);
+    const evs = [];
+    // pre-sample faults along the route (km positions)
+    const faults = [];
+    if(p.faults){
+      const nb = poisson(r, brate*totalKm/1000*(1+p.overload/100));
+      for(let i=0;i<nb;i++) faults.push({km:r()*totalKm, type:'breakdown', hrs: Math.min(24, Math.exp(Math.log(5)+0.7*gauss(r)))});
+      const nt = poisson(r, p.tyreRate*totalKm/1000*(1+p.overload/80));
+      for(let i=0;i<nt;i++) faults.push({km:r()*totalKm, type:'tyre', hrs: 1+r()*1.5});
+      if(B.cooled && r()<p.reeferFail) faults.push({km:r()*totalKm, type:'cooling', hrs: p.monitoring ? 0.75+r()*1.5 : 999});
+      const accRate = p.accidentRate*(p.truckCond==='poor'?2:1)*(p.nightDriving?1.4:1)*(1+p.overload/100);
+      if(r() < 1-Math.exp(-accRate*totalKm/1000)) faults.push({km:r()*totalKm, type:'accident', hrs: 8+r()*24});
+    }
+    const nCk = Math.round(p.checkpoints*totalKm/1000);
+    for(let i=0;i<nCk;i++) faults.push({km:r()*totalKm, type:'checkpoint', hrs: expo(r,p.checkpointMin/60)});
+    faults.sort((a,b)=>a.km-b.km);
+
+    const dt = 2/60; // h
+    let t = p.depart, km = 0, segI = 0, segKm = 0, driveSince = 0;
+    let stopLeft = 0, stopType = null, coolDownLeft = 0, coolBroken = false;
+    let Tcore = p.tNorth - 4; // fruit pulp at loading (morning harvest)
+    let accidentLoss = 0;
+    const rec = []; let recC = 0;
+    let shockCount=0, latCount=0, maxG=0, recShock=0, recLat=0, recMaxG=0;
+    let fi = 0;
+    const hourOfDay = h => ((h%24)+24)%24;
+
+    while(km < totalKm && t - p.depart < 240){
+      const s = segs[segI];
+      const prog = km/totalKm;
+      const hod = hourOfDay(t);
+      // ambient: diurnal sine between Tmax and Tmax-nightDrop, peak 15:00
+      const Tmax = p.tNorth + (p.tSouth-p.tNorth)*prog;
+      const Tamb = Tmax - p.nightDrop*(0.5-0.5*Math.cos(2*Math.PI*(hod-15)/24));
+      const RH = Math.min(98, p.rhNorth + (p.rhSouth-p.rhNorth)*prog + 15*(0.5+0.5*Math.cos(2*Math.PI*(hod-5)/24)) - 7);
+      const sun = Math.max(0, Math.sin(Math.PI*(hod-6.5)/12.5));
+
+      // --- motion state ---
+      let v = 0, moving = false;
+      if(stopLeft > 0){ stopLeft -= dt; if(stopLeft<=0){ stopType=null; } }
+      else if(!p.nightDriving && (hod>=21 || hod<5)){ stopType='night park'; }
+      else if(fi < faults.length && km >= faults[fi].km){
+        const f = faults[fi++];
+        stopLeft = f.hrs; stopType = f.type;
+        if(f.type==='tyre'){ // burst: one heavy shock + swerve
+          applyShock(3.2*susp.s, 1); applyLateral(0.55); shockCount++; latCount++;
+          evs.push({t, km, type:'tyre', msg:'Tyre burst – heavy shock & swerve, '+f.hrs.toFixed(1)+' h stop'});
+        } else if(f.type==='breakdown'){ evs.push({t,km,type:'breakdown',msg:'Breakdown – stationary '+f.hrs.toFixed(1)+' h in the open'}); }
+        else if(f.type==='cooling'){ stopLeft=0; stopType=null; coolBroken=true; coolDownLeft=f.hrs;
+          evs.push({t,km,type:'cooling',msg: p.monitoring?'Cooling unit fault – alarm raised, fixed in '+f.hrs.toFixed(1)+' h':'Cooling unit fault – unnoticed until arrival'}); }
+        else if(f.type==='accident'){ accidentLoss = 0.35+0.4*r(); evs.push({t,km,type:'accident',msg:'Accident / load spill – '+Math.round(accidentLoss*100)+'% of cargo lost'}); }
+        else if(f.type==='checkpoint'){ if(f.hrs>0.75) evs.push({t,km,type:'checkpoint',msg:'Checkpoint delay '+Math.round(f.hrs*60)+' min'}); }
+      } else if(driveSince >= 5){ stopLeft = 0.6; stopType='driver rest'; driveSince = 0; }
+      else {
+        moving = true; stopType=null;
+        const cong = (s.to.includes('Lagos') && prog>0.9 && hod>=7 && hod<=20) ? 0.6 : 1;
+        v = s.v * p.driver * cong * (0.9+0.2*r()) * (hod>=19||hod<6 ? 0.85 : 1) / (1+p.overload/250);
+      }
+      if(coolBroken){ coolDownLeft -= dt; if(coolDownLeft<=0) coolBroken=false; }
+
+      // --- vibration (RMS g) ---
+      let aBase = 0;
+      if(moving){
+        aBase = (0.045 + 0.024*s.iri*Math.pow(v/60,0.8)) * susp.v * ov;
+        const dKm = v*dt;
+        km += dKm; segKm += dKm; driveSince += dt;
+        // potholes
+        const n = poisson(r, s.ph*dKm);
+        for(let k=0;k<n;k++){
+          const sev = 0.6 + 1.6*Math.pow(r(),1.6) + 0.06*s.iri;
+          const g = sev * Math.pow(v/60,0.9) * susp.s * ov;
+          if(g>maxG) maxG=g;
+          applyShock(g, 0); shockCount++; recShock++; if(g>recMaxG) recMaxG=g;
+        }
+        // turns / braking
+        const nl = poisson(r, s.curv*dKm*0.5);
+        for(let k=0;k<nl;k++){ const gl = 0.08 + 0.32*r()*Math.min(1.4,v/55)*p.driver; applyLateral(gl); latCount++; recLat++; }
+        if(segKm >= s.km && segI < segs.length-1){ segKm -= s.km; segI++; }
+      }
+
+      // --- temperature of fruit pulp ---
+      let wind = moving ? 1 : 0.25;
+      if(stopType==='breakdown') wind = 0.15;
+      const coolingOn = B.cooled && !coolBroken;
+      const respHeat = Math.min(7, (0.8 + 2.6*(1-C.vent)) * Math.pow(2, (Math.min(Tcore,45)-25)/10) * (1-0.6*wind*(1-B.insul))); // °C rise from respiration heat build-up
+      let Ttarget;
+      if(coolingOn){ Ttarget = p.setpoint + 0.6*respHeat*(1-C.vent) ; }
+      else Ttarget = Tamb + B.solar*sun*(1-B.insul) + respHeat*(B.insul>0.5?1.4:1) - (moving&&!B.cooled? 1.2*C.vent:0);
+      const tau = coolingOn ? 2.5 : B.tau*(B.insul>0.5? (coolBroken?2.2:1):1);
+      Tcore += (Ttarget-Tcore)*(1-Math.exp(-dt/tau));
+      if(Tcore < 10) chill += dt*(10-Tcore)/5;
+
+      // --- rain ---
+      if(!B.cooled && r() < p.rain*dt/2 ) wet = Math.min(1, wet+0.4);
+      wet = Math.max(0, wet - dt*0.05);
+
+      // --- per-cell damage accumulation ---
+      const Stemp = 1 + 0.018*(Tcore-20);
+      for(let i=0;i<L;i++){
+        const massAbove = (L-1-i)*C.unitKg;
+        const load = massAbove*(1-C.lp) + C.unitKg*C.fill/0.45*0.5;
+        const c = load/100;
+        for(let j=0;j<P;j++){
+          const a = aBase * posF[j] * (1+layerAmp*i) * C.T * iso.vib;
+          const sens = S0*Stemp;
+          const dv = K.kv * sens * a*a * (C.fill/0.45) * (0.45+0.55*C.wall) * dt;
+          const dc = K.kc * sens * Math.pow(c,1.6) * (1+4*a) * dt;
+          D[i][j] += dv + dc;
+          // rot of bruised tissue
+          const mech = 1-Math.exp(-D[i][j]);
+          const bruiseMild = Math.min(1, 0.6*D[i][j]) + 0.04;
+          const rr = K.r20*Math.pow(K.q10,(Tcore-20)/10)*bruiseMild*(1+1.5*wet)*(1-0.3*C.vent);
+          R[i][j] += rr*Math.max(0,1-mech-R[i][j])*dt;
+        }
+      }
+      // weight loss (transpiration ~ VPD)
+      const vpd = Math.max(0.1, satVP(Tcore) - satVP(Tamb)*RH/100);
+      const exposure = coolingOn ? 0.35 : (0.75 + 0.35*(1-C.vent)*0.5);
+      wl += K.kw * vpd * exposure * (1 + 1.5*avgMech()) * dt * (C.cap==='lid'?0.85:1);
+
+      t += dt;
+      if(opt.record && (recC++ % Math.max(1,Math.round((p.recordEvery/60)/dt))===0)){
+        rec.push({t, km, v, a:aBase*C.T*iso.vib, Tcore, Tamb, RH, mech:avgMech(), rot:avgRot(), stop:stopType, seg:segI, cool:coolingOn, sh:recShock, lat:recLat, g:recMaxG}); recShock=0; recLat=0; recMaxG=0;
+      }
+    }
+
+    function applyShock(g, tyre){
+      for(let i=0;i<L;i++){
+        const topF = (i===L-1) ? (1+0.45*C.top) : 1;
+        for(let j=0;j<P;j++){
+          const ge = g*posF[j]*(1+layerAmp*i)*C.T*iso.shock*topF;
+          const over = Math.max(0, ge-0.55);
+          D[i][j] += K.ks * S0 * Math.pow(over,1.5) * (0.35+0.65*C.wall) * (C.fill/0.45+0.3) + K.ks*0.5*swing*over;
+        }
+      }
+    }
+    function applyLateral(gl){
+      for(let i=0;i<L;i++) for(let j=0;j<P;j++){
+        const eff = gl*(1-latRed);
+        D[i][j] += K.kl * S0 * eff*eff * (0.2+0.8*C.wall) * (C.fill/0.45) * (C.lp>0.5?0.5:1) + (C.gimbal? K.kl*0.05*swing*gl : 0);
+      }
+    }
+    function avgMech(){ let s=0; for(let i=0;i<L;i++) for(let j=0;j<P;j++) s+=1-Math.exp(-D[i][j]); return s/(L*P); }
+    function avgRot(){ let s=0; for(let i=0;i<L;i++) for(let j=0;j<P;j++) s+=R[i][j]; return s/(L*P); }
+
+    // --- results ---
+    const grid = D.map((row,i)=>Array.from(row,(d,j)=>({mech:1-Math.exp(-d), rot:R[i][j], d})));
+    const layerMech = grid.map(row=>row.reduce((a,c)=>a+c.mech,0)/P);
+    const mech = avgMech(), rot = avgRot();
+    const chillLoss = Math.min(0.5, chill*0.02);
+    const lossFrac = Math.min(1, mech + rot + chillLoss);
+    const marketable = (1-lossFrac)*(1-accidentLoss);
+    // shelf after arrival at market (ambient, no cooling): bruised fruit continues to rot
+    const Tm = p.tSouth-3; let shelf = marketable; let bruisedLeft = 0;
+    for(let i=0;i<L;i++) for(let j=0;j<P;j++) bruisedLeft += Math.min(1,0.6*D[i][j]);
+    bruisedLeft/= (L*P);
+    const dailyRot = Math.min(0.9, 24*K.r20*Math.pow(K.q10,(Tm-20)/10)*(bruisedLeft+0.04)*6);
+    for(let d=0; d<p.dwellDays; d++) shelf *= (1-dailyRot);
+
+    const hours = t - p.depart;
+    // economics per truck
+    const kgSold = cargoPerTruck*marketable*(1-Math.min(0.2,wl));
+    const priceKg = p.price/50 * (1 + (C.lp>0.5? p.premium/100:0));
+    const revenue = kgSold*priceKg;
+    const fuel = totalKm*p.lpkm*p.fuelPrice*(1+p.overload/200);
+    const returnFuel = totalKm*p.lpkm*p.fuelPrice*0.8*C.ret;
+    const pack = unitsPerTruck*C.cost;
+    const cool = B.cooled ? totalKm*p.coolCostPerKm : 0;
+    const podCost = p.container==='pod' ? p.podCapex/p.podTrips : 0;
+    const crew = p.crewCost*Math.max(1,hours/40);
+    const checkpointCost = nCk*2000;
+    const cost = fuel+returnFuel+pack+cool+podCost+crew+checkpointCost;
+    const profit = revenue - cost;
+    return {
+      grid, layerMech, mech, rot, chillLoss, wl, accidentLoss, marketable, shelf, hours, totalKm, trucks,
+      unitsPerTruck, cargoPerTruck, capUnits, Tfinal:Tcore, shockCount, latCount, maxG, evs, rec, segs,
+      econ:{revenue, fuel, returnFuel, pack, cool, podCost, crew, checkpointCost, cost, profit, kgSold,
+        profitAll: profit*trucks, costPerKgSold: cost/Math.max(1,kgSold)}
+    };
+  }
+
+  function monteCarlo(p, n=60){
+    const out=[];
+    for(let k=0;k<n;k++) out.push(run({...p, seed:(p.seed||1)*7919+k*104729}));
+    const q=(arr,f)=>{ const s=arr.slice().sort((a,b)=>a-b); return s[Math.min(s.length-1,Math.floor(f*s.length))]; };
+    const pick = f=>out.map(f);
+    const mean = a=>a.reduce((x,y)=>x+y,0)/a.length;
+    const mk = pick(o=>o.marketable), pr = pick(o=>o.econ.profit), hr = pick(o=>o.hours);
+    return { n, marketable:{mean:mean(mk),p10:q(mk,0.1),p90:q(mk,0.9)},
+      profit:{mean:mean(pr),p10:q(pr,0.1),p90:q(pr,0.9)}, hours:{mean:mean(hr),p10:q(hr,0.1),p90:q(hr,0.9)},
+      mech:mean(pick(o=>o.mech)), rot:mean(pick(o=>o.rot)), wl:mean(pick(o=>o.wl)), shelf:mean(pick(o=>o.shelf)),
+      trucks: out[0].trucks, profitAll:mean(pick(o=>o.econ.profitAll)), costPerKg:mean(pick(o=>o.econ.costPerKgSold)),
+      accidents: out.filter(o=>o.accidentLoss>0).length/n };
+  }
+
+  return {CITIES, ROUTES, CONTAINERS, BODIES, RIPE, K:KK, defaults, run, monteCarlo, isolation, trans, pendulumHz, ROAD_PEAKS};
+})();
+
+
+</script>
+<script>
+{
+const E = ENGINE;
+const $ = id => document.getElementById(id);
+const CK = ['raffia','lined','boards','rpc','nestable','pod'];
+const COL = {raffia:'--s1',lined:'--s2',boards:'--s3',rpc:'--s4',nestable:'--s5',pod:'--s6'};
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const colr = k => { const el=document.createElement('i'); el.style.color=`var(${COL[k]})`; document.body.appendChild(el); const c=getComputedStyle(el).color; el.remove(); return c; };
+const naira = x => (x<0?'−':'')+'₦'+Math.abs(x).toLocaleString('en-NG',{maximumFractionDigits:0});
+const nairaM = x => (x<0?'−':'')+'₦'+(Math.abs(x)/1e6).toFixed(Math.abs(x)>=1e7?1:2)+'M';
+const pct = (x,d=1) => (x*100).toFixed(d)+'%';
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clockStr = h => { const d=Math.floor(h/24), hh=Math.floor(h%24), mm=Math.floor((h%1)*60); return `Day ${d+1}, ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`; };
+
+// ---------- populate selects ----------
+$('route').innerHTML = Object.entries(E.ROUTES).map(([k,r])=>`<option value="${k}">${esc(r.name)}</option>`).join('');
+$('container').innerHTML = CK.map(k=>`<option value="${k}">${esc(E.CONTAINERS[k].name)}</option>`).join('');
+$('body').innerHTML = ['open','vented','reefer'].map(k=>`<option value="${k}">${esc(E.BODIES[k].name)}</option>`).join('');
+
+let segs = null;
+function loadSegs(){ segs = E.ROUTES[$('route').value].segs.map(s=>({...s})); drawSegTable(); }
+function drawSegTable(){
+  $('segTable').innerHTML = '<tr><th>Leg</th><th>km</th><th>IRI</th><th>Holes/km</th><th>km/h</th></tr>' + segs.map((s,i)=>
+   `<tr><td>${esc(s.from.replace(' (Mile 12)',''))}→${esc(s.to.replace(' (Mile 12)',''))}</td>`+
+   ['km','iri','ph','v'].map(f=>`<td><input type="number" aria-label="${f} for leg ${i+1}" data-i="${i}" data-f="${f}" value="${s[f]}" step="${f==='km'?5:f==='v'?5:0.1}" min="0"></td>`).join('')+'</tr>').join('');
+}
+$('segTable').addEventListener('input',e=>{ const t=e.target; if(!t.dataset.f) return; const v=parseFloat(t.value); if(!isNaN(v)){ segs[+t.dataset.i][t.dataset.f]=Math.max(t.dataset.f==='v'?10:0,v); schedule(); } });
+
+// ---------- params ----------
+const fmt = {phMul:v=>'×'+v, cargoT:v=>v+' t', layers:v=>v, overload:v=>v+'%', driver:v=>v<0.95?'gentle':v>1.05?'aggressive':'normal',
+ depart:v=>String(v).padStart(2,'0')+':00', tNorth:v=>v+' °C', tSouth:v=>v+' °C', nightDrop:v=>v+' °C', rhNorth:v=>v+'%', rhSouth:v=>v+'%',
+ rain:v=>Math.round(v*100)+'%', setpoint:v=>v+' °C', breakRate:v=>v, tyreRate:v=>v, reeferFail:v=>Math.round(v*100)+'%', accidentRate:v=>v,
+ checkpoints:v=>v, checkpointMin:v=>v, fn:v=>v+' Hz', zeta:v=>v, arm:v=>v+' m', gDamp:v=>v, reduce:v=>Math.round(v*100)+'%',
+ podPerLayer:v=>v, podCrateKg:v=>v+' kg', premium:v=>v+'%', lpkm:v=>v, podTrips:v=>v, dwellDays:v=>v};
+function outputs(){ for(const k in fmt){ const o=$(k+'O'); if(o) o.textContent = fmt[k](+$(k).value); } }
+const num = id => +$(id).value;
+function params(extra={}){
+  const ph = num('phMul');
+  return Object.assign(E.defaults(), {
+    route:$('route').value, segs: segs.map(s=>({...s, ph:s.ph*ph})), cargoKg:num('cargoT')*1000, container:$('container').value,
+    body:$('body').value, layers:num('layers'), ripeness:$('ripeness').value, suspension:$('suspension').value, overload:num('overload'),
+    truckCond:$('truckCond').value, driver:num('driver'), depart:num('depart'), nightDriving:$('nightDriving').checked,
+    tNorth:num('tNorth'), tSouth:num('tSouth'), nightDrop:num('nightDrop'), rhNorth:num('rhNorth'), rhSouth:num('rhSouth'), rain:num('rain'),
+    setpoint:num('setpoint'), faults:$('faults').checked, breakRate:num('breakRate'), tyreRate:num('tyreRate'), reeferFail:num('reeferFail'),
+    accidentRate:num('accidentRate'), checkpoints:num('checkpoints'), checkpointMin:num('checkpointMin'), monitoring:$('monitoring').checked,
+    gimbal:{isoOn:$('isoOn').checked, fn:num('fn'), zeta:num('zeta'), arm:num('arm'), gDamp:num('gDamp'), reduce:num('reduce')},
+    podPerLayer:num('podPerLayer'), podCrateKg:num('podCrateKg'), podCooling:$('podCooling').checked,
+    price:num('price'), premium:num('premium'), fuelPrice:num('fuelPrice'), lpkm:num('lpkm'), crewCost:num('crewCost'),
+    coolCostPerKm:num('coolCostPerKm'), podCapex:num('podCapex'), podTrips:num('podTrips'), dwellDays:num('dwellDays'), seed
+  }, extra);
+}
+let seed = 4;
+
+// ---------- run ----------
+let res = null, P = null, playT = 1, playing = false;
+function runTrip(){
+  P = params(); res = E.run(P, {record:true});
+  kpis(); drawHeat(1); drawLog(); drawCharts(); drawMap(); status(); drawGimbal();
+}
+let tm=null; function schedule(){ outputs(); clearTimeout(tm); tm=setTimeout(()=>{ runTrip(); if(!playing){ playT=1; $('scrub').value=1000; draw(); } },200); }
+
+function kpis(){
+  const r=res, e=r.econ, C=E.CONTAINERS[P.container];
+  const items = [
+    ['Saleable on arrival', pct(r.marketable), true],
+    ['Bruised / crushed', pct(r.mech)],
+    ['Rot in transit', pct(r.rot)],
+    ['Weight lost (water)', pct(r.wl)],
+    ['Trip time', r.hours.toFixed(1)+' h'],
+    [`Profit, ${r.trucks} truck${r.trucks>1?'s':''}`, nairaM(e.profitAll)],
+    ['Cost per saleable kg', naira(e.costPerKgSold)]
+  ];
+  $('kpis').innerHTML = items.map(([l,v,h])=>`<div class="kpi${h?' hero':''}"><b>${v}</b><span>${l}</span></div>`).join('');
+}
+
+// ---------- heatmap ----------
+function heatColor(m){ // one-hue ramp, light → dark tomato
+  const a=[253,231,226], b=[122,22,10]; const t=Math.min(1,m/0.7);
+  const c=a.map((x,i)=>Math.round(x+(b[i]-x)*t)); return `rgb(${c})`; }
+function cellAt(i,j,f){ const c=res.grid[i][j]; return Math.min(1,(c.mech+c.rot)*f); }
+function drawHeat(f){
+  const L=res.grid.length; let h=`<div></div><div class="lab" style="text-align:center">Rear</div><div class="lab" style="text-align:center">Middle</div><div class="lab" style="text-align:center">Front (cab)</div>`;
+  for(let i=L-1;i>=0;i--){
+    h+=`<div class="lab">${i===L-1?'Top':i===0?'Bottom':'Layer '+(i+1)}</div>`;
+    for(const j of [2,1,0]){ const m=cellAt(i,j,f); h+=`<div class="cell" style="background:${heatColor(m)};color:${m>0.32?'#fff':'#3a1a12'}" title="${pct(m)} damaged or rotting">${Math.round(m*100)}%</div>`; }
+  }
+  $('heat').style.gridTemplateColumns='70px repeat(3,minmax(0,1fr))'; $('heat').innerHTML=h;
+  const lm=res.grid.map(r=>r.reduce((s,c)=>s+c.mech+c.rot,0)/3);
+  const worst=lm.indexOf(Math.max(...lm));
+  $('heatNote').textContent = `Worst layer: ${worst===L-1?'top':worst===0?'bottom':'layer '+(worst+1)} (${pct(lm[worst],0)}). Rear of the bed sees about 1.25× the vibration of the middle.`;
+}
+
+// ---------- log ----------
+const TAGC={breakdown:'#b9461f',tyre:'#8a4fd1',cooling:'#257de0',accident:'#000',checkpoint:'#6b6b63'};
+function drawLog(){
+  const ev=res.evs; const arr = ev.length? ev : [{t:P.depart,km:0,type:'checkpoint',msg:'No incidents on this trip'}];
+  const end={t:P.depart+res.hours, km:res.totalKm, msg:`Arrived at ${res.segs[res.segs.length-1].to}: ${pct(res.marketable)} saleable, ${pct(res.shelf)} still saleable after ${P.dwellDays} day(s) at market`};
+  $('log').innerHTML = [{t:P.depart,km:0,msg:`Departed ${res.segs[0].from} with ${res.unitsPerTruck} × ${E.CONTAINERS[P.container].name.toLowerCase()} per truck (${(res.cargoPerTruck/1000).toFixed(1)} t), ${res.trucks} truck(s)`},...arr.filter(e=>ev.length),end]
+   .map(e=>`<div><span class="note">${clockStr(e.t)}<br>${Math.round(e.km)} km</span><span>${e.type?`<span class="tag" style="background:${TAGC[e.type]||'#666'};color:#fff">${esc(e.type)}</span>`:''}${esc(e.msg)}</span></div>`).join('');
+}
+
+// ---------- line charts ----------
+const tip=$('tip');
+function lineChart(svg, series, o){
+  const W=svg.clientWidth||300, H=svg.clientHeight||170, m={l:38,r:o.rightPad||12,t:10,b:24};
+  const xs=series.flatMap(s=>s.pts.map(p=>p[0])), ys=series.flatMap(s=>s.pts.map(p=>p[1]));
+  const x0=o.xMin??Math.min(...xs), x1=o.xMax??Math.max(...xs), y0=o.yMin??Math.min(0,...ys), y1=o.yMax??(Math.max(...ys)*1.1||1);
+  const X=v=>m.l+(v-x0)/(x1-x0||1)*(W-m.l-m.r), Y=v=>H-m.b-(v-y0)/(y1-y0||1)*(H-m.t-m.b);
+  const grid=css('--line'), mute=css('--mute');
+  let g=''; const yt=4;
+  for(let i=0;i<=yt;i++){ const v=y0+(y1-y0)*i/yt; g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${grid}"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="${mute}">${o.yFmt?o.yFmt(v):+v.toFixed(2)}</text>`; }
+  const xt=o.xTicks||5; for(let i=0;i<=xt;i++){ const v=x0+(x1-x0)*i/xt; g+=`<text x="${X(v)}" y="${H-6}" text-anchor="${i===0?'start':i===xt?'end':'middle'}" font-size="12" fill="${mute}">${o.xFmt?o.xFmt(v):v.toFixed(0)}</text>`; }
+  for(const s of series){
+    const d=s.pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
+    g+=`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"${s.dash?' stroke-dasharray="4 3"':''}/>`;
+    if(s.dots) g+=s.pts.map(p=>`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${s.color}" stroke="${css('--bg')}" stroke-width="2"/>`).join('');
+    if(s.label){ const p=s.pts[s.pts.length-1]; g+=`<text x="${X(p[0])+6}" y="${Y(p[1])+4+(s.labelDy||0)}" font-size="12" fill="${css('--ink')}">${esc(s.label)}</text>`; }
+  }
+  if(o.bars) g+=o.bars(X,Y,m,W,H);
+  g+=`<line class="ph" x1="0" x2="0" y1="${m.t}" y2="${H-m.b}" stroke="${css('--ink')}" stroke-width="1" opacity="0"/><circle class="hv" r="4" fill="${css('--ink')}" opacity="0"/>`;
+  svg.innerHTML=g; svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  svg._X=X; svg._Y=Y; svg._m=m; svg._W=W; svg._H=H; svg._ser=series; svg._o=o;
+  if(!svg._hov){ svg._hov=1;
+    svg.addEventListener('pointermove',ev=>{ const r=svg.getBoundingClientRect(), px=ev.clientX-r.left, s=svg._ser; if(!s.length) return;
+      let best=null; for(const se of s) for(const p of se.pts){ const d=Math.abs(svg._X(p[0])-px); if(!best||d<best.d) best={d,p}; }
+      const xv=best.p[0]; const lines=s.map(se=>{ let q=se.pts.reduce((a,b)=>Math.abs(b[0]-xv)<Math.abs(a[0]-xv)?b:a); return `<span style="color:${se.color}">■</span> ${esc(se.name)}: ${svg._o.tipFmt?svg._o.tipFmt(q[1]):q[1].toFixed(2)}`; });
+      tip.innerHTML=`<b>${svg._o.xFmt?svg._o.xFmt(xv):xv.toFixed(1)}</b><br>`+lines.join('<br>'); tip.style.opacity=1;
+      tip.style.left=Math.min(innerWidth-270,ev.clientX+12)+'px'; tip.style.top=(ev.clientY+12)+'px';
+      const ph=svg.querySelector('.ph'); ph.setAttribute('x1',svg._X(xv)); ph.setAttribute('x2',svg._X(xv)); ph.setAttribute('opacity',.35); });
+    svg.addEventListener('pointerleave',()=>{ tip.style.opacity=0; const ph=svg.querySelector('.ph'); if(ph) ph.setAttribute('opacity',0); });
+  }
+}
+function setCursor(svg, xv){ if(!svg._X) return; let c=svg.querySelector('.cur'); if(!c){ c=document.createElementNS('http://www.w3.org/2000/svg','line'); c.setAttribute('class','cur'); c.setAttribute('stroke',css('--tom')); c.setAttribute('stroke-width','2'); svg.appendChild(c);} c.setAttribute('x1',svg._X(xv)); c.setAttribute('x2',svg._X(xv)); c.setAttribute('y1',svg._m.t); c.setAttribute('y2',svg._H-svg._m.b); }
+function drawCharts(){
+  const rec=res.rec, hx=r=>r.t-P.depart, xf=v=>v.toFixed(0)+' h';
+  const ink=css('--ink'), tom=css('--tom'), s1=colr('raffia');
+  lineChart($('chVib'),[{name:'Vibration',color:s1,pts:rec.map(r=>[hx(r),r.a])}],{xFmt:xf,yMin:0,yFmt:v=>v.toFixed(2),tipFmt:v=>v.toFixed(3)+' g'});
+  lineChart($('chTemp'),[{name:'Pulp',color:tom,pts:rec.map(r=>[hx(r),r.Tcore]),label:'Pulp'},{name:'Air',color:css('--mute'),pts:rec.map(r=>[hx(r),r.Tamb]),dash:1,label:'Air',labelDy:12}],{xFmt:xf,yMin:Math.min(5,...rec.map(r=>r.Tcore))-1,yFmt:v=>v.toFixed(0),tipFmt:v=>v.toFixed(1)+' °C',rightPad:40});
+  lineChart($('chLoss'),[{name:'Bruised/crushed',color:tom,pts:rec.map(r=>[hx(r),r.mech*100]),label:'Bruised'},{name:'Rot',color:colr('boards'),pts:rec.map(r=>[hx(r),r.rot*100]),label:'Rot'}],{xFmt:xf,yMin:0,yFmt:v=>v.toFixed(0),tipFmt:v=>v.toFixed(1)+'%',rightPad:56});
+}
+
+// ---------- map ----------
+const OUTLINE=[[2.69,6.36],[2.72,7.0],[2.76,8.5],[2.72,9.0],[3.1,9.4],[3.6,10.3],[3.65,11.7],[3.95,12.6],[4.1,13.5],[5.5,13.85],[6.8,13.1],[8.0,13.0],[9.6,12.8],[10.6,13.4],[12.3,13.1],[13.6,13.7],[14.2,12.6],[14.6,11.5],[13.3,10.0],[13.0,9.0],[12.2,8.4],[11.8,7.1],[11.1,6.4],[10.0,6.0],[9.4,5.6],[8.8,4.6],[8.3,4.55],[7.0,4.4],[6.1,4.28],[5.4,5.1],[4.6,6.2],[3.4,6.4],[2.69,6.36]];
+function proj(lon,lat,W,H){ return [ (lon-2.4)/(14.9-2.4)*W, (14.1-lat)/(14.1-4.1)*H ]; }
+function routePts(W,H){ const pts=[proj(...E.CITIES[res.segs[0].from].slice().reverse(),W,H)]; res.segs.forEach(s=>pts.push(proj(...E.CITIES[s.to].slice().reverse(),W,H))); return pts; }
+function drawMap(){
+  const svg=$('map'), W=svg.clientWidth||400, H=svg.clientHeight||330; svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const ol=OUTLINE.map(p=>proj(p[0],p[1],W,H).join(',')).join(' ');
+  const pts=routePts(W,H);
+  const cities=[res.segs[0].from,...res.segs.map(s=>s.to)];
+  let g=`<polygon points="${ol}" fill="${css('--panel')}" stroke="${css('--mute')}" stroke-width="1"/>`;
+  g+=`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${css('--line')}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  // per-segment roughness colouring
+  res.segs.forEach((s,i)=>{ const a=pts[i],b=pts[i+1]; const t=Math.min(1,(s.iri-2)/6); g+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${heatColor(0.1+t*0.6)}" stroke-width="6" stroke-linecap="round"><title>${esc(s.from)} → ${esc(s.to)}: IRI ${s.iri}, ${s.ph.toFixed(2)} potholes/km</title></line>`; });
+  g+=`<polyline id="done" fill="none" stroke="${css('--ink')}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  cities.forEach((c,i)=>{ const p=pts[i]; const left=p[0]>W*0.6; g+=`<circle cx="${p[0]}" cy="${p[1]}" r="${i===0||i===cities.length-1?5:3}" fill="${css('--ink')}"/>`;
+    if(i===0||i===cities.length-1||i%2===0) g+=`<text x="${p[0]+(left?-7:7)}" y="${p[1]+4}" font-size="12" text-anchor="${left?'end':'start'}" fill="${css('--ink')}" ${i===0||i===cities.length-1?'font-weight="600"':''}>${esc(c)}</text>`; });
+  g+=`<g id="truckDot"><circle r="9" fill="${css('--tom')}" stroke="#fff" stroke-width="2.5"/></g>`;
+  g+=`<text x="8" y="${H-8}" font-size="12" fill="${css('--mute')}">Schematic. Leg shading = road roughness (darker = rougher)</text>`;
+  svg.innerHTML=g;
+}
+function mapPos(km){
+  const svg=$('map'), W=svg.clientWidth||400, H=svg.clientHeight||330, pts=routePts(W,H);
+  let acc=0, i=0; while(i<res.segs.length-1 && acc+res.segs[i].km<km){ acc+=res.segs[i].km; i++; }
+  const f=Math.min(1,Math.max(0,(km-acc)/res.segs[i].km)); const a=pts[i],b=pts[i+1];
+  const p=[a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];
+  $('truckDot').setAttribute('transform',`translate(${p[0]},${p[1]})`);
+  $('done').setAttribute('points',[...pts.slice(0,i+1),p].map(q=>q.join(',')).join(' '));
+}
+
+// ---------- status ----------
+function recAt(f){ const rec=res.rec; return rec[Math.min(rec.length-1,Math.floor(f*(rec.length-1)))]; }
+function status(){
+  const r=recAt(playT);
+  const seg=res.segs[r.seg];
+  const st = r.stop ? ({breakdown:'Broken down', tyre:'Changing tyre', checkpoint:'Checkpoint', 'driver rest':'Driver rest', 'night park':'Parked for the night', accident:'Accident'}[r.stop]||r.stop) : 'Driving';
+  $('status').innerHTML = `<span><b>${clockStr(r.t)}</b></span><span>${Math.round(r.km)} / ${Math.round(res.totalKm)} km</span><span>${esc(seg.from.replace(' (Mile 12)',''))} → ${esc(seg.to.replace(' (Mile 12)',''))}</span><span>${st}${r.stop?'':' at '+Math.round(r.v)+' km/h'}</span><span>Pulp ${r.Tcore.toFixed(1)} °C · Air ${r.Tamb.toFixed(1)} °C</span><span>Loss so far ${pct(r.mech+r.rot)}</span>`;
+}
+
+// ---------- scene ----------
+const cv=$('scene'), ctx=cv.getContext('2d');
+let scroll=0, last=0, jolt=0, pitch=0, swingA=0, swingV=0;
+function fitCanvas(){ const d=devicePixelRatio||1; cv.width=cv.clientWidth*d; cv.height=cv.clientHeight*d; ctx.setTransform(d,0,0,d,0,0); }
+function draw(){
+  if(!res) return;
+  const W=cv.clientWidth, H=cv.clientHeight, r=recAt(playT), f=res.mech+res.rot>0? (r.mech+r.rot)/(res.mech+res.rot):1;
+  const hod=((r.t%24)+24)%24, day=Math.max(0,Math.min(1,(Math.sin(Math.PI*(hod-6)/12)+0.15)*1.5));
+  // sky
+  const sk=ctx.createLinearGradient(0,0,0,H*0.7); const mix=(a,b,t)=>a.map((x,i)=>Math.round(b[i]+(x-b[i])*t));
+  sk.addColorStop(0,`rgb(${mix([120,170,215],[14,20,40],day)})`); sk.addColorStop(1,`rgb(${mix([232,222,190],[40,40,60],day)})`);
+  ctx.fillStyle=sk; ctx.fillRect(0,0,W,H);
+  // sun / moon
+  ctx.fillStyle= day>0.3? 'rgba(255,224,130,.95)' : 'rgba(235,235,220,.9)'; ctx.beginPath(); ctx.arc(W*0.12+W*0.76*((hod-6+24)%24)/24, H*0.16, 14, 0, 7); ctx.fill();
+  if(r.Tamb>33 && day>0.5){ ctx.fillStyle='rgba(255,140,60,.12)'; ctx.fillRect(0,0,W,H*0.7); }
+  // savanna hills
+  const gy=H*0.72;
+  ctx.fillStyle=`rgb(${mix([170,160,100],[30,34,28],day)})`; ctx.beginPath(); ctx.moveTo(0,gy);
+  for(let x=0;x<=W;x+=20){ ctx.lineTo(x, gy-18-12*Math.sin((x+scroll*0.2)/90)); } ctx.lineTo(W,gy); ctx.fill();
+  // road
+  ctx.fillStyle='#2a2b28'; ctx.fillRect(0,gy,W,H-gy);
+  ctx.fillStyle='#d9d4c2'; for(let x=-((scroll)%60);x<W;x+=60) ctx.fillRect(x,gy+(H-gy)*0.55,28,3);
+  const seg=res.segs[r.seg];
+  ctx.fillStyle='#141412'; const spacing=Math.max(40, 260/Math.max(0.1,seg.ph));
+  for(let x=-((scroll*1.0)%spacing);x<W;x+=spacing){ ctx.beginPath(); ctx.ellipse(x+spacing*0.4,gy+(H-gy)*0.3,10+seg.iri,3,0,0,7); ctx.fill(); }
+  // truck geometry
+  const C=E.CONTAINERS[P.container], L=res.grid.length, isPod=P.container==='pod';
+  const tw=Math.min(W*0.78, 640), tx=(W-tw)/2, bedY=gy-30, wheelR=Math.max(13,tw*0.03);
+  const bob = r.stop? 0 : Math.sin(performance.now()/90)*r.a*14 + jolt;
+  ctx.save(); ctx.translate(tx+tw*0.45, bedY+bob); ctx.rotate(pitch); ctx.translate(-(tx+tw*0.45), -(bedY+bob));
+  const by=bedY+bob;
+  // chassis
+  ctx.fillStyle='#3b3c38'; ctx.fillRect(tx, by-6, tw*0.80, 12);
+  // cab (front is right)
+  const cx=tx+tw*0.80, cw=tw*0.2, ch=Math.min(H*0.38, 120);
+  ctx.fillStyle='#c8331f'; ctx.beginPath(); ctx.moveTo(cx,by+6); ctx.lineTo(cx,by-ch); ctx.lineTo(cx+cw*0.7,by-ch); ctx.lineTo(cx+cw,by-ch*0.5); ctx.lineTo(cx+cw,by+6); ctx.fill();
+  ctx.fillStyle= day>0.3?'#a8c7e0':'#ffe9a0'; ctx.fillRect(cx+cw*0.55,by-ch*0.92,cw*0.32,ch*0.36);
+  if(day<0.3){ ctx.fillStyle='rgba(255,240,170,.35)'; ctx.beginPath(); ctx.moveTo(cx+cw,by-14); ctx.lineTo(W,by-40); ctx.lineTo(W,by+30); ctx.fill(); }
+  // load area
+  const lx=tx+6, lw=tw*0.78-8, maxH=Math.min(H*0.55, by-46), cellH=Math.min(34, maxH/L), cols=3, cellW=lw/cols;
+  const body = isPod ? 'pod' : P.body;
+  if(body!=='open'){ ctx.fillStyle= body==='reefer'||isPod ? '#e9e7e0' : '#9aa08f'; ctx.fillRect(lx-4, by-cellH*L-14, lw+8, cellH*L+14); }
+  for(let i=0;i<L;i++) for(let jj=0;jj<cols;jj++){
+    const j=2-jj; // draw rear on left
+    const m=cellAt(i,j,f); const x=lx+jj*cellW, y=by-6-(i+1)*cellH;
+    ctx.save();
+    if(isPod){ // hanging crate on gimbal: counter-rotate to stay level
+      const pvx=x+cellW/2, pvy=y+2; ctx.strokeStyle='#555'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(pvx,pvy-2); ctx.lineTo(pvx,pvy+4); ctx.stroke();
+      ctx.translate(pvx,pvy); ctx.rotate(-pitch+swingA); ctx.translate(-pvx,-pvy);
+      ctx.fillStyle=heatColor(m); ctx.fillRect(x+cellW*0.12,y+6,cellW*0.76,cellH-9);
+      ctx.strokeStyle='#2f7d32'; ctx.lineWidth=2; ctx.strokeRect(x+cellW*0.12,y+6,cellW*0.76,cellH-9);
+    } else if(C.lp>0.5 && P.container!=='boards'){
+      ctx.fillStyle=heatColor(m); ctx.fillRect(x+2,y+2,cellW-4,cellH-3); ctx.strokeStyle='#2c5aa0'; ctx.lineWidth=2; ctx.strokeRect(x+2,y+2,cellW-4,cellH-3);
+      ctx.strokeStyle='rgba(0,0,0,.25)'; ctx.lineWidth=1; for(let k=1;k<4;k++){ ctx.beginPath(); ctx.moveTo(x+2+k*(cellW-4)/4,y+4); ctx.lineTo(x+2+k*(cellW-4)/4,y+cellH-3); ctx.stroke(); }
+    } else { // basket: tapered
+      ctx.fillStyle=heatColor(m); ctx.beginPath(); ctx.moveTo(x+3,y+2); ctx.lineTo(x+cellW-3,y+2); ctx.lineTo(x+cellW-9,y+cellH-1); ctx.lineTo(x+9,y+cellH-1); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle='#b89a4a'; ctx.lineWidth=2; ctx.stroke();
+      if(P.container==='boards'){ ctx.fillStyle='#8a6b3d'; ctx.fillRect(x,y,cellW,3); }
+    }
+    ctx.restore();
+  }
+  if(body==='open' && !isPod){ ctx.strokeStyle='#1e4fa0'; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(lx-4,by-8); ctx.lineTo(lx-4,by-cellH*L-10); ctx.lineTo(lx+lw+4,by-cellH*L-10); ctx.lineTo(lx+lw+4,by-8); ctx.stroke(); }
+  if(isPod || body==='reefer'){ ctx.fillStyle= (r.cool? '#257de0':'#b9461f'); ctx.fillRect(lx+lw-30, by-cellH*L-24, 30, 12); ctx.fillStyle='#fff'; ctx.font='600 10px Archivo,sans-serif'; ctx.fillText(r.cool? r.Tcore.toFixed(0)+'°C':'OFF', lx+lw-27, by-cellH*L-15); }
+  ctx.restore();
+  // wheels
+  ctx.fillStyle='#111'; for(const wx of [tx+tw*0.1, tx+tw*0.18, tx+tw*0.62, tx+tw*0.7, tx+tw*0.92]){ ctx.beginPath(); ctx.arc(wx, bedY+10+bob*0.3, wheelR, 0, 7); ctx.fill(); ctx.fillStyle='#777'; ctx.beginPath(); ctx.arc(wx,bedY+10+bob*0.3,wheelR*0.4,0,7); ctx.fill(); ctx.fillStyle='#111'; }
+  // overlay labels
+  ctx.font='600 13px Archivo,sans-serif'; ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(8,8,Math.min(W-16,330),24); ctx.fillStyle='#fff';
+  ctx.fillText(`${E.CONTAINERS[P.container].name} · ${L} layers · ${clockStr(r.t)}`, 14, 25);
+  if(r.stop){ ctx.fillStyle= r.stop==='breakdown'||r.stop==='accident'||r.stop==='tyre' ? '#ffcf3a':'rgba(255,255,255,.85)'; const sy=W<560?36:8; ctx.fillRect(W-170,sy,162,24); ctx.fillStyle='#111'; ctx.fillText(({breakdown:'⚠ Broken down',tyre:'⚠ Tyre burst',accident:'⚠ Accident',checkpoint:'Checkpoint stop','driver rest':'Driver rest','night park':'Parked overnight'}[r.stop]||r.stop),W-162,sy+17); }
+  if(isPod){ const py=W<560?H-28:36; ctx.font='12px Archivo,sans-serif'; ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(8,py,250,20); ctx.fillStyle='#fff'; ctx.fillText('Crates hang on gimbals and stay level',14,py+14); }
+}
+function tick(now){
+  const dt=Math.min(0.05,(now-last)/1000||0); last=now;
+  if(res){
+    const r=recAt(playT);
+    if(playing){ playT=Math.min(1, playT + dt*num('speed')/25); $('scrub').value=Math.round(playT*1000); if(playT>=1){ playing=false; $('playBtn').textContent='▶ Play'; } status(); drawHeat(res.mech+res.rot>0?(r.mech+r.rot)/(res.mech+res.rot):1); mapPos(r.km); ['chVib','chTemp','chLoss'].forEach(id=>setCursor($(id), r.t-P.depart)); }
+    if(!r.stop){ scroll += r.v*dt*(playing?4:0.6); if(r.sh>0 && Math.random()<0.08*r.sh*dt*20){ jolt=-Math.min(14,4+r.g*3); } if(r.lat>0 && Math.random()<0.05*r.lat*dt*20){ pitch=(Math.random()<.5?-1:1)*0.03*(1+P.driver); swingV += pitch*3*(1-P.gimbal.gDamp*0.6); } }
+    jolt*=0.85; pitch*=0.94; swingV += -swingA*40*dt - swingV*(0.8+P.gimbal.gDamp*6)*dt; swingA += swingV*dt*8; swingA=Math.max(-0.25,Math.min(0.25,swingA));
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---------- compare ----------
+let cmpRes=null;
+async function compare(){
+  const n=+$('cmpN').value, base=params(); const out={}; $('cmpBtn').disabled=true;
+  for(let k=0;k<CK.length;k++){
+    const c=CK[k]; const layers = ['raffia','lined','boards'].includes(c) ? Math.min(base.layers,6) : Math.max(base.layers,7);
+    out[c]=E.monteCarlo({...base, container:c, layers, body: c==='pod'?base.body:base.body}, n); out[c].layers=layers;
+    $('cmpProg').style.width=((k+1)/CK.length*100)+'%'; await new Promise(r=>setTimeout(r,0));
+  }
+  cmpRes=out; $('cmpBtn').disabled=false; drawCompare();
+}
+function drawCompare(){
+  const o=cmpRes; if(!o) return;
+  $('cmpOut').innerHTML = CK.map(c=>{ const m=o[c].marketable, col=colr(c);
+    return `<div class="row"><div class="nm"><span class="sw" style="background:${col}"></span>${esc(E.CONTAINERS[c].name)}</div>
+     <div class="bar" title="Saleable: mean ${pct(m.mean)}, P10 ${pct(m.p10)}, P90 ${pct(m.p90)}"><i style="width:${m.mean*100}%;background:${col}"></i><u style="left:${m.p10*100}%;width:${Math.max(0.5,(m.p90-m.p10)*100)}%"></u><em>${pct(m.mean)}</em></div>
+     <div class="ec">Profit <b>${nairaM(o[c].profitAll)}</b> · ${o[c].trucks} truck${o[c].trucks>1?'s':''} · <b>${naira(o[c].costPerKg)}</b>/kg sold · ${o[c].layers} layers</div></div>`; }).join('');
+  const byP=CK.slice().sort((a,b)=>o[b].profitAll-o[a].profitAll), byM=CK.slice().sort((a,b)=>o[b].marketable.mean-o[a].marketable.mean);
+  const nm=c=>E.CONTAINERS[c].name.toLowerCase();
+  const raf=o.raffia;
+  $('verdict').hidden=false;
+  $('verdict').innerHTML = `<b>On these settings, ${esc(nm(byP[0]))} makes the most money</b> (${nairaM(o[byP[0]].profitAll)} for the whole ${num('cargoT')} t consignment vs ${nairaM(raf.profitAll)} with plain raffia). `+
+   `<b>${esc(E.CONTAINERS[byM[0]].name)}</b> delivers the most saleable fruit (${pct(o[byM[0]].marketable.mean)}). `+
+   (byM[0]!==byP[0] ? `The gap between the two is what extra trucks, cooling or equipment cost per kilo. Change prices or pod capacity to see where it flips. ` : '')+
+   `Plain raffia loses about ${pct(1-raf.marketable.mean,0)} of the fruit on average${raf.accidents>0?`, and ${pct(raf.accidents,0)} of simulated trips had an accident`:''}.`;
+}
+
+// ---------- sweep ----------
+async function sweep(){
+  const v=$('swVar').value, base=params(), n=10; $('swBtn').disabled=true;
+  const cfg={phMul:{xs:[0.25,0.5,1,1.5,2,2.5,3],lab:x=>'×'+x,ap:(p,x)=>({segs:segs.map(s=>({...s,ph:s.ph*x}))})},
+    iri:{xs:[-2,-1,0,1,2,3,4],lab:x=>(x>0?'+':'')+x,ap:(p,x)=>({segs:p.segs.map(s=>({...s,iri:Math.max(1,s.iri+x)}))})},
+    tNorth:{xs:[24,28,32,36,40,44],lab:x=>x+' °C',ap:(p,x)=>({tNorth:x,tSouth:x-4})},
+    layers:{xs:[2,3,4,5,6,7,8],lab:x=>x,ap:(p,x)=>({layers:x})},
+    overload:{xs:[0,10,20,30,40,60],lab:x=>x+'%',ap:(p,x)=>({overload:x})},
+    breakRate:{xs:[0,0.5,1,1.5,2,3],lab:x=>x,ap:(p,x)=>({breakRate:x,faults:true})},
+    dist:{xs:[0.25,0.5,0.75,1,1.25,1.5],lab:x=>Math.round(x*res.totalKm)+' km',ap:(p,x)=>({segs:p.segs.map(s=>({...s,km:s.km*x}))})},
+    ripe:{xs:[0,1,2,3,4],lab:x=>['Green','Breaker','Turning','Pink','Red'][x],ap:(p,x)=>({ripeness:['mature-green','breaker','turning','pink','red'][x]})}}[v];
+  const series=[];
+  for(let k=0;k<CK.length;k++){
+    const c=CK[k], pts=[];
+    for(const x of cfg.xs){ const layers = v==='layers'? x : (['raffia','lined','boards'].includes(c)? Math.min(base.layers,6) : Math.max(base.layers,7));
+      const pp={...base, container:c, layers, ...cfg.ap(base,x)}; if(v==='layers') pp.layers=x;
+      pts.push([cfg.xs.indexOf(x), E.monteCarlo(pp,n).marketable.mean*100]); }
+    series.push({name:E.CONTAINERS[c].name, color:colr(c), pts, dots:1});
+    $('swProg').style.width=((k+1)/CK.length*100)+'%'; await new Promise(r=>setTimeout(r,0));
+  }
+  lineChart($('chSweep'),series,{xMin:0,xMax:cfg.xs.length-1,xTicks:cfg.xs.length-1,xFmt:i=>String(cfg.lab(cfg.xs[Math.round(i)])),yMin:0,yMax:100,yFmt:v=>v.toFixed(0)+'%',tipFmt:v=>v.toFixed(1)+'% saleable'});
+  $('swLegend').innerHTML=series.map(s=>`<span><span class="sw" style="display:inline-block;background:${s.color};margin-right:6px;vertical-align:-1px"></span>${esc(s.name)}</span>`).join('');
+  $('swBtn').disabled=false;
+}
+
+// ---------- gimbal lab ----------
+function drawGimbal(){
+  const g=params().gimbal, fs=[]; for(let f=0.5;f<=40;f*=1.06) fs.push(f);
+  const tr=fs.map(f=>[Math.log10(f), g.isoOn? E.trans(f,g.fn,g.zeta):1]);
+  const peaks=E.ROAD_PEAKS;
+  lineChart($('chTr'),[{name:'Transmissibility',color:colr('pod'),pts:tr}],{xMin:Math.log10(0.5),xMax:Math.log10(40),xTicks:4,
+    xFmt:v=>{const f=10**v; return (f<10?f.toFixed(1):f.toFixed(0))+' Hz';}, yMin:0, yMax:Math.max(2,...tr.map(p=>p[1]))*1.05, yFmt:v=>v.toFixed(1),tipFmt:v=>'×'+v.toFixed(2),
+    bars:(X,Y,m,W,H)=>peaks.map(([f,w])=>`<rect x="${X(Math.log10(f))-3}" y="${Y(w*4)}" width="6" height="${H-m.b-Y(w*4)}" fill="${css('--mute')}" opacity=".45"/>`).join('')+`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(1)}" y2="${Y(1)}" stroke="${css('--ink')}" stroke-dasharray="4 3" opacity=".6"/>`});
+  const iso=E.isolation(g), pf=E.pendulumHz(g.arm);
+  const base=params({faults:false, seed:5});
+  const withG=E.run({...base,container:'pod',layers:Math.max(7,base.layers)});
+  const noG=E.run({...base,container:'pod',layers:Math.max(7,base.layers),gimbal:{...g,isoOn:false,reduce:0,gDamp:1}});
+  const rpc=E.run({...base,container:'rpc',layers:Math.max(7,base.layers)});
+  const podCap=base.podPerLayer*Math.max(7,base.layers)*base.podCrateKg/1000, rpcCap=100*Math.max(7,base.layers)*25/1000;
+  $('gFacts').innerHTML=[
+    [iso.vib.toFixed(2)+'×','road vibration passed through'],[iso.shock.toFixed(2)+'×','pothole shock passed through'],
+    [pf.toFixed(2)+' Hz','gimbal swing frequency'],[pct(withG.mech,1),'bruising, pod with gimbal'],[pct(noG.mech,1),'same pod, gimbal locked'],
+    [podCap.toFixed(1)+' t',`pod payload vs ${rpcCap.toFixed(1)} t of crates`]
+  ].map(([b,s])=>`<div><b>${b}</b><span>${s}</span></div>`).join('');
+  const notes=[];
+  if(g.isoOn && g.fn>2.4) notes.push(`<b>Natural frequency ${g.fn} Hz sits close to the 3.5 Hz truck body peak.</b> Isolation only starts above about 1.4× f<sub>n</sub>, so this setting amplifies the strongest part of the road vibration. Go softer (≈1.5–2 Hz) or add damping.`);
+  else if(g.isoOn && g.fn<1.3) notes.push(`<b>Very soft isolators (${g.fn} Hz) need long spring travel</b>: static sag is about ${(9.81/(2*Math.PI*g.fn)**2*1000).toFixed(0)} mm. Check the clearance inside the pod and the risk of bottoming out on deep potholes.`);
+  else if(g.isoOn) notes.push(`Isolators at ${g.fn} Hz with damping ${g.zeta} cut the 3.5 Hz truck peak to ×${E.trans(3.5,g.fn,g.zeta).toFixed(2)}. Static sag is about ${(9.81/(2*Math.PI*g.fn)**2*1000).toFixed(0)} mm.`);
+  else notes.push('<b>Without isolators the gimbal only handles bends and braking.</b> Vertical vibration and pothole shocks pass straight into the crates, the same as a crate strapped to the bed.');
+  if(g.gDamp<0.3) notes.push(`<b>Lightly damped gimbals keep swinging after a pothole</b> (natural period ${(1/pf).toFixed(1)} s), so crates knock into each other. Add friction or viscous damping at the pivots, or leave more clearance.`);
+  notes.push(`Turning forces are slow (well below the ${pf.toFixed(2)} Hz swing frequency), so the pendulum keeps up with them. That is the regime where a passive gimbal works.`);
+  notes.push(`Space and weight are the real cost. On these settings the pod carries ${podCap.toFixed(1)} t against ${rpcCap.toFixed(1)} t for a crate-stacked truck, so the same cargo needs more trucks. The compare section prices this in.`);
+  notes.push(`The pod's biggest measured-style gain comes from the cold chain and rigid crates. In the IFPRI trial, about two-thirds of the price gain came from cooling. A cheaper first prototype could be one insulated, monitored box with locked (non-gimbal) crate racks.`);
+  $('gNotes').innerHTML=notes.map(n=>`<li>${n}</li>`).join('');
+}
+
+// ---------- calibration table ----------
+function calTable(){
+  const base={...E.defaults(),faults:false};
+  const a=E.run({...base,container:'raffia',layers:5},{record:true}), b=E.run({...base,container:'rpc',layers:7}), l=E.run({...base,container:'lined',layers:5});
+  const lm=a.grid.map(r=>r.reduce((s,c)=>s+c.mech+c.rot,0)/3);
+  const rows=[
+   ['Raffia baskets, Kano → Mile 12, 5 layers','41.1% damaged (34.7–49.8%)',pct(a.mech+a.rot),'Babarinsa et al. 2018'],
+   ['Plastic crates, same route','4.9% damaged (4.7–5.2%)',pct(b.mech+b.rot),'Babarinsa et al. 2018'],
+   ['Bottom / middle / top basket layer','49.8% / ≈37% / 45.7%',`${pct(lm[0],0)} / ${pct((lm[1]+lm[2]+lm[3])/3,0)} / ${pct(lm[4],0)}`,'Babarinsa et al. 2018'],
+   ['Weight loss, basket vs crate','11% vs 5% (one pilot cycle)',`${pct(a.wl,0)} vs ${pct(b.wl,0)}`,'Kok et al. / Wageningen 2019'],
+   ['Liner effect (relative reduction)','−36% to −45% in wooden crates (Ghana)',`−${pct(1-(l.mech+l.rot)/(a.mech+a.rot),0)} in raffia (model)`,'Dari et al. 2018 (not fitted)'],
+   ['Vibration level on loaded trucks','0.05–0.25 g RMS',`${Math.min(...a.rec.filter(r=>r.v>0).map(r=>r.a)).toFixed(2)}–${Math.max(...a.rec.map(r=>r.a)).toFixed(2)} g`,'Bwade/Kefas et al. 2024 review'],
+   ['Trip duration Kano → Lagos','about 2 days',`${a.hours.toFixed(0)} h without faults`,'Babarinsa et al. 2018']];
+  $('calTable').innerHTML='<tr><th>What was measured</th><th>Study</th><th>This model</th><th>Source</th></tr>'+rows.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n"><b>${r[2]}</b></td><td>${r[3]}</td></tr>`).join('');
+}
+
+// ---------- presets ----------
+const PRESETS={
+  cal:{route:'kano-lagos',container:'raffia',layers:5,body:'open',suspension:'leaf',overload:10,faults:false,checkpoints:12,phMul:1,tNorth:35,tSouth:31,ripeness:'turning',nightDriving:true},
+  rain:{phMul:1.8,rain:0.7,rhNorth:70,rhSouth:90,tNorth:29,tSouth:27,nightDrop:6,breakRate:1.0},
+  hot:{tNorth:42,tSouth:35,rhNorth:15,truckCond:'poor',breakRate:1.6,overload:35},
+  best:{suspension:'air',nightDriving:false,driver:0.85,overload:0,truckCond:'good',breakRate:0.25}
+};
+$('preset').addEventListener('change',e=>{ const p=PRESETS[e.target.value]; if(!p) return;
+  for(const [k,v] of Object.entries(p)){ const el=$(k); if(!el) continue; if(el.type==='checkbox') el.checked=v; else el.value=v; if(k==='route') loadSegs(); }
+  schedule(); });
+
+// ---------- events ----------
+document.querySelector('.ctrl').addEventListener('input',e=>{ if(e.target.id==='route') loadSegs(); if(e.target.id!=='preset') schedule(); });
+document.querySelector('.ctrl').addEventListener('change',e=>{ if(e.target.id==='route'){ loadSegs(); schedule(); } });
+$('container').addEventListener('change',()=>{ const c=$('container').value; $('layers').value = ['raffia','lined','boards'].includes(c)? 5 : 7; schedule(); });
+$('runBtn').addEventListener('click',()=>{ runTrip(); playT=0; playing=true; $('playBtn').textContent='❚❚ Pause'; });
+$('newTrip').addEventListener('click',()=>{ seed=Math.floor(Math.random()*1e6)+1; runTrip(); playT=0; playing=true; $('playBtn').textContent='❚❚ Pause'; });
+$('playBtn').addEventListener('click',()=>{ if(playT>=1) playT=0; playing=!playing; $('playBtn').textContent=playing?'❚❚ Pause':'▶ Play'; });
+$('scrub').addEventListener('input',e=>{ playT=e.target.value/1000; playing=false; $('playBtn').textContent='▶ Play'; const r=recAt(playT); status(); drawHeat(res.mech+res.rot>0?(r.mech+r.rot)/(res.mech+res.rot):1); mapPos(r.km); ['chVib','chTemp','chLoss'].forEach(id=>setCursor($(id), r.t-P.depart)); });
+$('cmpBtn').addEventListener('click',compare);
+$('swBtn').addEventListener('click',sweep);
+const ro=new ResizeObserver(()=>{ fitCanvas(); if(res){ drawCharts(); drawMap(); mapPos(recAt(playT).km); drawGimbal(); drawCompare(); } }); ro.observe(document.body);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{ if(res){ drawCharts(); drawMap(); drawGimbal(); drawCompare(); }});
+new MutationObserver(()=>{ if(res){ drawCharts(); drawMap(); drawGimbal(); drawCompare(); }}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+// ---------- boot ----------
+loadSegs(); outputs(); fitCanvas(); runTrip(); calTable();
+playT=0; playing=!matchMedia('(prefers-reduced-motion: reduce)').matches; $('playBtn').textContent=playing?'❚❚ Pause':'▶ Play';
+if(!playing){ playT=1; $('scrub').value=1000; }
+requestAnimationFrame(tick);
+setTimeout(compare, 400);
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
